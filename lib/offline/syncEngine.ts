@@ -134,8 +134,10 @@ export async function runSync(userId: string): Promise<void> {
   let maxRetryAttempt = 0;
 
   try {
-    // 1. Flush Outbox (FIFO)
-    const queuedItems = await db.outbox.where('status').equals('queued').sortBy('seq');
+    // 1. Flush Outbox (FIFO) - include any interrupted 'processing' items too
+    const queuedItems = await db.outbox
+      .filter((item) => item.status === 'queued' || item.status === 'processing')
+      .sortBy('seq');
 
     for (const item of queuedItems) {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {

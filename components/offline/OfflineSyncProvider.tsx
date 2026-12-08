@@ -6,6 +6,7 @@ import { runSync } from '@/lib/offline/syncEngine';
 import { useSyncStore } from '@/lib/offline/syncStore';
 import type { LocalUserProfile } from '@/lib/offline/types';
 import GlobalPendingOverlay from '@/components/notifications/GlobalPendingOverlay';
+import { OfflineGuardModal } from '@/components/offline/OfflineGuardModal';
 
 export function OfflineSyncProvider({
   initialUser,
@@ -56,6 +57,7 @@ export function OfflineSyncProvider({
 
   return (
     <>
+      <OfflineGuardModal />
       {canShowPendingRequests && (
         <GlobalPendingOverlay
           actions={(onlineRequests?.pendingActions as any) || []}

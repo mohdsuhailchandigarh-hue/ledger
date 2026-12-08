@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { sendConnectionRequestAction, respondToConnectionRequestAction, cancelConnectionRequestAction } from '@/lib/actions/connection.actions';
 import { localUpdateContact, localDeleteLedger } from '@/lib/offline/localMutations';
 import { runSync } from '@/lib/offline/syncEngine';
+import { useSyncStore } from '@/lib/offline/syncStore';
 import { loadMoreTransactionsAction } from '@/lib/actions/transaction.actions';
 import { markConnectionDeleted } from '@/lib/utils/connectionSync';
 
@@ -73,6 +74,8 @@ export default function LedgerClient({
   const [isPending, startTransition] = useTransition();
   const [isDeleting, startDeleteTransition] = useTransition();
   const router = useRouter();
+  const { phase, isOnline, openOfflineGuard } = useSyncStore();
+  const isOnlineSynced = phase === 'synced' && isOnline;
 
   // Custom display name and phone state
   const [displayName, setDisplayName] = useState(peer.name);
@@ -476,13 +479,17 @@ export default function LedgerClient({
                 >
                   <span
                     onClick={() => {
+                      if (!isOnlineSynced) {
+                        openOfflineGuard('Editing account details');
+                        return;
+                      }
                       setEditInputName(displayName);
                       setEditInputPhone(displayPhone.replace(/\D/g, '').slice(-10));
                       setNameError(null);
                       setShowEditName(true);
                     }}
                     style={{ cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                    title="Click to edit name"
+                    title={isOnlineSynced ? 'Click to edit name' : 'Offline · Editing disabled'}
                   >
                     {displayName}
                   </span>
@@ -540,15 +547,19 @@ export default function LedgerClient({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
               <motion.button
                 onClick={() => {
+                  if (!isOnlineSynced) {
+                    openOfflineGuard('Editing account details');
+                    return;
+                  }
                   setEditInputName(displayName);
                   setEditInputPhone(displayPhone.replace(/\D/g, '').slice(-10));
                   setNameError(null);
                   setShowEditName(true);
                 }}
-                whileHover={{ scale: 1.05 }}
+                whileHover={{ scale: isOnlineSynced ? 1.05 : 1 }}
                 whileTap={{ scale: 0.92 }}
                 aria-label="Edit name"
-                title="Edit name"
+                title={isOnlineSynced ? 'Edit name' : 'Offline · Editing disabled'}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -559,9 +570,10 @@ export default function LedgerClient({
                   background: 'rgba(255, 255, 255, 0.08)',
                   border: '1px solid rgba(255, 255, 255, 0.16)',
                   color: 'rgba(255, 255, 255, 0.85)',
+                  opacity: isOnlineSynced ? 1 : 0.45,
                   cursor: 'pointer',
                   flexShrink: 0,
-                  transition: 'background 0.2s',
+                  transition: 'background 0.2s, opacity 0.2s',
                   padding: 0,
                 }}
               >
@@ -569,11 +581,24 @@ export default function LedgerClient({
               </motion.button>
 
               <motion.button
-                onClick={() => { setDeleteError(null); setShowDelete(true); }}
-                whileHover={{ scale: 1.05 }}
+                onClick={() => {
+                  if (!isOnlineSynced) {
+                    openOfflineGuard('Deleting an account');
+                    return;
+                  }
+                  setDeleteError(null);
+                  setShowDelete(true);
+                }}
+                whileHover={{ scale: isOnlineSynced ? 1.05 : 1 }}
                 whileTap={{ scale: 0.92 }}
                 aria-label={peer.isPersonal ? 'Delete contact permanently' : 'Remove ledger'}
-                title={peer.isPersonal ? 'Delete contact permanently' : 'Remove ledger'}
+                title={
+                  !isOnlineSynced
+                    ? 'Offline · Deleting disabled'
+                    : peer.isPersonal
+                    ? 'Delete contact permanently'
+                    : 'Remove ledger'
+                }
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -584,9 +609,10 @@ export default function LedgerClient({
                   background: 'rgba(244, 63, 94, 0.1)',
                   border: '1px solid rgba(244, 63, 94, 0.25)',
                   color: '#fb7185',
+                  opacity: isOnlineSynced ? 1 : 0.45,
                   cursor: 'pointer',
                   flexShrink: 0,
-                  transition: 'background 0.2s',
+                  transition: 'background 0.2s, opacity 0.2s',
                   padding: 0,
                 }}
               >
@@ -907,6 +933,7 @@ export default function LedgerClient({
                 <AnimatedCounter
                   value={Math.abs(netBalance)}
                   duration={1.2}
+                  sessionKey={`ledger-${connectionId}`}
                   style={{
                     fontFamily: "'JetBrains Mono', -apple-system, monospace",
                     fontSize: 'clamp(2.5rem, 8.5vw, 3.5rem)',

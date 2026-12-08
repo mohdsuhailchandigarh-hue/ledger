@@ -7,6 +7,9 @@ import { AlertCircle, RefreshCw, ArrowLeft } from 'lucide-react';
 import LedgerSkeleton from './LedgerSkeleton';
 import LedgerClient from './LedgerClient';
 import { useSwipeDownDismiss } from '@/lib/hooks/useSwipeDownDismiss';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { getUserDb } from '@/lib/offline/db';
+import { computeConnectionBalance } from '@/lib/offline/calculations';
 
 export type ActiveLedgerData = {
   connectionId: string;
@@ -51,6 +54,52 @@ export default function ConnectionLedgerModal({
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const db = React.useMemo(
+    () => (currentUserId ? getUserDb(currentUserId) : null),
+    [currentUserId]
+  );
+
+  const liveConn = useLiveQuery(
+    () => (db && activeLedger?.connectionId ? db.connections.get(activeLedger.connectionId) : undefined),
+    [db, activeLedger?.connectionId]
+  );
+
+  const liveRawTxns = useLiveQuery(
+    async () => {
+      if (!db || !activeLedger?.connectionId) return null;
+      return db.transactions
+        .where('connection_id')
+        .equals(activeLedger.connectionId)
+        .filter((t) => !t.local_deleted)
+        .toArray();
+    },
+    [db, activeLedger?.connectionId]
+  );
+
+  const liveTransactions = React.useMemo(() => {
+    if (!liveRawTxns) return activeLedger?.transactions ?? null;
+    return [...liveRawTxns].sort((a, b) => {
+      const dateA = a.transaction_date || a.created_at.slice(0, 10);
+      const dateB = b.transaction_date || b.created_at.slice(0, 10);
+      if (dateA !== dateB) return dateB.localeCompare(dateA);
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+  }, [liveRawTxns, activeLedger?.transactions]);
+
+  const liveNetBalance = React.useMemo(() => {
+    if (!liveRawTxns || !activeLedger?.connectionId || !currentUserId) {
+      return activeLedger?.netBalance ?? 0;
+    }
+    return computeConnectionBalance(liveRawTxns, activeLedger.connectionId, currentUserId);
+  }, [liveRawTxns, activeLedger?.connectionId, activeLedger?.netBalance, currentUserId]);
+
+  const liveIsDisconnected = React.useMemo(() => {
+    if (!liveConn) return activeLedger?.isDisconnected ?? false;
+    const isPersonal = !liveConn.user_b_id;
+    const isUserA = liveConn.user_a_id === currentUserId;
+    return !isPersonal && ((isUserA && liveConn.deleted_by_b) || (!isUserA && liveConn.deleted_by_a));
+  }, [liveConn, activeLedger?.isDisconnected, currentUserId]);
 
   const { isDismissing, dismissSheet, handleHeaderPointerDown } = useSwipeDownDismiss({
     isOpen: !!activeLedger,
@@ -254,7 +303,7 @@ export default function ConnectionLedgerModal({
                 </div>
               </div>
             </div>
-          ) : activeLedger.transactions === null ? (
+          ) : liveTransactions === null ? (
             <LedgerSkeleton
               peerName={activeLedger.peer.name}
               peerAvatar={activeLedger.peer.avatar_url}
@@ -267,16 +316,16 @@ export default function ConnectionLedgerModal({
               connectionId={activeLedger.connectionId}
               peer={activeLedger.peer}
               currentUserId={currentUserId}
-              transactions={activeLedger.transactions}
-              netBalance={activeLedger.netBalance}
-              isDisconnected={activeLedger.isDisconnected}
+              transactions={liveTransactions}
+              netBalance={liveNetBalance}
+              isDisconnected={liveIsDisconnected}
               initialHasMore={activeLedger.hasMore}
               onBack={dismissSheet}
               onRefresh={onRefresh}
               onDeleteSuccess={onDeleteSuccess}
               onPendingTxnDeleted={onPendingTxnDeleted}
-              totalCount={activeLedger.totalCount}
-              totalPendingCount={activeLedger.totalPendingCount}
+              totalCount={liveTransactions.length}
+              totalPendingCount={liveTransactions.filter((t) => t.status === 'pending').length}
             />
           )}
         </div>

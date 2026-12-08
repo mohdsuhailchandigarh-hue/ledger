@@ -29,6 +29,7 @@ import { useBodyScrollLock } from '@/lib/hooks/useBodyScrollLock';
 import { useSwipeDownDismiss } from '@/lib/hooks/useSwipeDownDismiss';
 import AvatarAdjustModal from '@/components/dashboard/AvatarAdjustModal';
 import { extractPaletteFromUrl, type ExtractedPalette, DEFAULT_PALETTE } from '@/lib/utils/colorExtractor';
+import { useSyncStore } from '@/lib/offline/syncStore';
 
 type Props = {
   isOpen: boolean;
@@ -273,6 +274,8 @@ export default function UserProfileDrawer({
   netPosition = 0,
 }: Props) {
   const router = useRouter();
+  const { phase, isOnline, openOfflineGuard } = useSyncStore();
+  const isOnlineSynced = phase === 'synced' && isOnline;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -417,6 +420,10 @@ export default function UserProfileDrawer({
   useBodyScrollLock(isOpen || isActionSheetOpen || isAdjustModalOpen || isEditProfileOpen);
 
   const handleOpenEditProfile = () => {
+    if (!isOnlineSynced) {
+      openOfflineGuard('Editing your profile');
+      return;
+    }
     setEditName(currentName);
     setEditUsername(currentUsername);
     setUsernameStatus({ state: 'valid', message: 'Current username' });
@@ -486,6 +493,10 @@ export default function UserProfileDrawer({
 
   // When user taps the profile circle or camera badge
   const handleAvatarTap = () => {
+    if (!isOnlineSynced) {
+      openOfflineGuard('Updating profile picture');
+      return;
+    }
     if (isUploading) return;
     setIsActionSheetOpen(true);
   };
@@ -1259,6 +1270,7 @@ export default function UserProfileDrawer({
                       alignItems: 'center',
                       justifyContent: 'center',
                       color: 'var(--text-secondary)',
+                      opacity: isOnlineSynced ? 1 : 0.45,
                       transition: 'all 0.15s ease',
                     }}
                   >
@@ -1316,6 +1328,7 @@ export default function UserProfileDrawer({
                     fontSize: '0.75rem',
                     fontWeight: 600,
                     cursor: 'pointer',
+                    opacity: isOnlineSynced ? 1 : 0.48,
                     boxShadow: displayImage ? `0 2px 14px ${activePalette.subtleTint}` : 'none',
                     backdropFilter: 'blur(20px) saturate(180%)',
                     WebkitBackdropFilter: 'blur(20px) saturate(180%)',
@@ -1395,6 +1408,10 @@ export default function UserProfileDrawer({
                 <button
                   type="button"
                   onClick={() => {
+                    if (!isOnlineSynced) {
+                      openOfflineGuard('Pending approvals');
+                      return;
+                    }
                     dismissSheet();
                     window.dispatchEvent(new CustomEvent('open-pending-approvals'));
                   }}
@@ -1504,7 +1521,14 @@ export default function UserProfileDrawer({
                 {/* Option 2: Change Password */}
                 <Link
                   href="/login?tab=change"
-                  onClick={dismissSheet}
+                  onClick={(e) => {
+                    if (!isOnlineSynced) {
+                      e.preventDefault();
+                      openOfflineGuard('Changing your password');
+                      return;
+                    }
+                    dismissSheet();
+                  }}
                   className="hover-bg-elevated"
                   style={{
                     display: 'flex',

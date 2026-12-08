@@ -138,6 +138,7 @@ export default function DashboardHero({
             <AnimatedCounter
               value={Math.abs(netPosition)}
               duration={1.4}
+              sessionKey="dashboard-net"
               style={{
                 fontFamily: "'JetBrains Mono', monospace",
                 fontSize: 'clamp(2.5rem, 8vw, 3.5rem)',
@@ -252,6 +253,7 @@ export default function DashboardHero({
               <AnimatedCounter
                 value={totalGet}
                 duration={1.3}
+                sessionKey="dashboard-get"
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 'clamp(1.125rem, 3.2vw, 1.375rem)',
@@ -322,6 +324,7 @@ export default function DashboardHero({
               <AnimatedCounter
                 value={totalGive}
                 duration={1.3}
+                sessionKey="dashboard-give"
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
                   fontSize: 'clamp(1.125rem, 3.2vw, 1.375rem)',

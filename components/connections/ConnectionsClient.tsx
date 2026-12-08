@@ -17,6 +17,7 @@ import { Search, UserPlus, Check, X, Clock, Users, Link2, Phone, AlertCircle, Ed
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { markConnectionDeleted, markConnectionCreated, reconcileConnections } from '@/lib/utils/connectionSync';
+import { useSyncStore } from '@/lib/offline/syncStore';
 
 function formatDate(isoStr: string): string {
   // Show as calendar date, not relative time
@@ -99,6 +100,8 @@ export default function ConnectionsClient({
   const [pendingList, setPendingList] = useState<ConnectionReq[]>(pendingRequests);
   const [items, setItems] = useState<Connection[]>(() => reconcileConnections(connections));
   const [mounted, setMounted] = useState(false);
+  const { phase, isOnline, openOfflineGuard } = useSyncStore();
+  const isOnlineSynced = phase === 'synced' && isOnline;
 
   useEffect(() => {
     setMounted(true);
@@ -346,6 +349,11 @@ export default function ConnectionsClient({
   // ── Handlers - Platform Tab ───────────────────────────────
   async function handleSearch(q: string) {
     setQuery(q);
+    if (!isOnlineSynced) {
+      if (q.length >= 2) openOfflineGuard('Searching for new people');
+      setResults([]);
+      return;
+    }
     if (q.length < 2) {
       setResults([]);
       return;
@@ -358,6 +366,10 @@ export default function ConnectionsClient({
   }
 
   async function handleSendRequest(userId: string) {
+    if (!isOnlineSynced) {
+      openOfflineGuard('Sending a connection request');
+      return;
+    }
     setSendingTo(userId);
     const res = await sendConnectionRequestAction(userId);
     if (!res.error) {
@@ -369,6 +381,10 @@ export default function ConnectionsClient({
   // ── Handlers - Personal Tab ───────────────────────────────
   async function handleAddContact(e: React.FormEvent) {
     e.preventDefault();
+    if (!isOnlineSynced) {
+      openOfflineGuard('Adding a new person');
+      return;
+    }
     if (!contactName.trim() || !contactPhone.trim()) return;
     setAddingContact(true);
     setContactFormState({ kind: 'idle' });

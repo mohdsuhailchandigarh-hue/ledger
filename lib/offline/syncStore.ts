@@ -9,6 +9,7 @@ interface SyncStoreState {
   lastSyncedAt: string | null;
   justSyncedToast: boolean;
   onlineRequests: OnlineRequestsBundle | null;
+  offlineGuardFeature: string | null;
 
   setPhase: (phase: SyncPhase) => void;
   setIsOnline: (isOnline: boolean) => void;
@@ -18,6 +19,8 @@ interface SyncStoreState {
   setSyncedSuccess: (requests: OnlineRequestsBundle, syncedAt: string) => void;
   setOffline: () => void;
   clearJustSyncedToast: () => void;
+  openOfflineGuard: (feature?: string) => void;
+  closeOfflineGuard: () => void;
 }
 
 export const useSyncStore = create<SyncStoreState>((set) => ({
@@ -28,6 +31,7 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
   lastSyncedAt: null,
   justSyncedToast: false,
   onlineRequests: null,
+  offlineGuardFeature: null,
 
   setPhase: (phase) => set({ phase }),
   setIsOnline: (isOnline) => set({ isOnline }),
@@ -53,4 +57,9 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
     }),
 
   clearJustSyncedToast: () => set({ justSyncedToast: false }),
+
+  openOfflineGuard: (feature) =>
+    set({ offlineGuardFeature: feature || 'This action' }),
+
+  closeOfflineGuard: () => set({ offlineGuardFeature: null }),
 }));

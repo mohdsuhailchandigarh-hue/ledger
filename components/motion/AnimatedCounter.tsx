@@ -3,6 +3,10 @@
 import { useEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 
+// Module-level store: persists across modal open/close and SPA routes in the current app session,
+// and resets automatically when the user closes and reopens the app.
+const animatedSessionValues = new Map<string, number>();
+
 type Props = {
   value: number;
   duration?: number;
@@ -12,6 +16,7 @@ type Props = {
   className?: string;
   style?: React.CSSProperties;
   formatFn?: (val: number) => string;
+  sessionKey?: string;
 };
 
 export default function AnimatedCounter({
@@ -23,6 +28,7 @@ export default function AnimatedCounter({
   className,
   style,
   formatFn,
+  sessionKey,
 }: Props) {
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -30,9 +36,7 @@ export default function AnimatedCounter({
     const el = ref.current;
     if (!el) return;
 
-    const from = 0;
     const target = Number(value) || 0;
-    const obj = { val: from };
 
     const updateText = (current: number) => {
       if (!el) return;
@@ -44,6 +48,31 @@ export default function AnimatedCounter({
       }
     };
 
+    if (sessionKey && animatedSessionValues.has(sessionKey)) {
+      const prevVal = animatedSessionValues.get(sessionKey)!;
+      if (prevVal === target) {
+        updateText(target);
+        return;
+      }
+      // Smoothly animate only the delta from previous value to new value (never reset to 0)
+      const obj = { val: prevVal };
+      const tween = gsap.to(obj, {
+        val: target,
+        duration: Math.min(0.6, duration),
+        ease: 'power2.out',
+        onUpdate: () => updateText(obj.val),
+        onComplete: () => {
+          updateText(target);
+          animatedSessionValues.set(sessionKey, target);
+        },
+      });
+      return () => {
+        tween.kill();
+      };
+    }
+
+    const from = 0;
+    const obj = { val: from };
     updateText(0);
 
     const tween = gsap.to(obj, {
@@ -55,17 +84,22 @@ export default function AnimatedCounter({
       },
       onComplete: () => {
         updateText(target);
+        if (sessionKey) {
+          animatedSessionValues.set(sessionKey, target);
+        }
       },
     });
 
     return () => {
       tween.kill();
     };
-  }, [value, duration, prefix, suffix, decimals, formatFn]);
+  }, [value, duration, prefix, suffix, decimals, formatFn, sessionKey]);
 
+  const initialVal =
+    sessionKey && animatedSessionValues.has(sessionKey) ? Number(value) || 0 : 0;
   const initial = formatFn
-    ? `${prefix}${formatFn(0)}${suffix}`
-    : `${prefix}0${suffix}`;
+    ? `${prefix}${formatFn(initialVal)}${suffix}`
+    : `${prefix}${initialVal}${suffix}`;
 
   return (
     <span

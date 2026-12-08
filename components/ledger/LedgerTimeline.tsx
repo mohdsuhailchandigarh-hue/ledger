@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   motion,
   AnimatePresence,
@@ -16,9 +17,11 @@ import {
   ArrowUpRight,
   MinusCircle,
   Trash2,
+  X,
 } from 'lucide-react';
 import ApprovalOverlay from './ApprovalOverlay';
 import { useRouter } from 'next/navigation';
+import { useBodyScrollLock } from '@/lib/hooks/useBodyScrollLock';
 import { SyncBadge } from '@/components/offline/SyncBadge';
 import { useSyncStore } from '@/lib/offline/syncStore';
 import { localCancelPendingTransaction } from '@/lib/offline/localMutations';
@@ -200,27 +203,14 @@ function SwipeablePendingRow({
 
   const triggerDelete = () => {
     if (isDeleting) return;
-    setIsDeleting(true);
     if (typeof window !== 'undefined' && 'vibrate' in navigator) {
       try {
-        navigator.vibrate(20);
+        navigator.vibrate(15);
       } catch {}
     }
-    let called = false;
-    const safeDelete = () => {
-      if (!called) {
-        called = true;
-        onDelete();
-      }
-    };
-    // Slide completely offscreen with spring-like velocity, then invoke optimistic delete
-    animate(x, -380, {
-      duration: 0.18,
-      ease: [0.32, 0.72, 0, 1],
-      onComplete: safeDelete,
-    });
-    // Safety fallback so delete is never dropped
-    setTimeout(safeDelete, 220);
+    animate(x, 0, { type: 'spring', stiffness: 450, damping: 32 });
+    onOpenChange(false);
+    onDelete();
   };
 
   return (
@@ -552,9 +542,17 @@ export default function LedgerTimeline({
   const { phase, isOnline } = useSyncStore();
   const canShowOnlineApprovals = phase === 'synced' && isOnline;
   const [approvalTxn, setApprovalTxn] = useState<Transaction | null>(null);
+  const [confirmDeleteTxn, setConfirmDeleteTxn] = useState<Transaction | null>(null);
+  const [mounted, setMounted] = useState(false);
   const [swipedOpenTxnId, setSwipedOpenTxnId] = useState<string | null>(null);
   const [deletedTxnIds, setDeletedTxnIds] = useState<Set<string>>(new Set());
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useBodyScrollLock(Boolean(confirmDeleteTxn));
 
   // Compute active transactions excluding any optimistically deleted pending transactions
   const visibleTransactions = useMemo(() => {
@@ -790,7 +788,7 @@ export default function LedgerTimeline({
                       displayBal={displayBal}
                       isOpen={swipedOpenTxnId === txn.id}
                       onOpenChange={(open) => setSwipedOpenTxnId(open ? txn.id : null)}
-                      onDelete={() => handleDeletePending(txn.id)}
+                      onDelete={() => setConfirmDeleteTxn(txn)}
                     />
                   );
                 }
@@ -1172,6 +1170,209 @@ export default function LedgerTimeline({
           />
         )}
       </AnimatePresence>
+
+      {/* iOS-Style Slide-to-Delete Confirmation Bottom Sheet */}
+      {mounted &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {confirmDeleteTxn && (
+              <div key="delete-confirm-root" style={{ position: 'fixed', inset: 0, zIndex: 100050 }}>
+                <motion.div
+                  key="delete-confirm-backdrop"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.22 }}
+                  onClick={() => setConfirmDeleteTxn(null)}
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    background: 'rgba(0, 0, 0, 0.65)',
+                    backdropFilter: 'blur(24px) saturate(180%)',
+                    WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+                    zIndex: 100050,
+                    touchAction: 'none',
+                  }}
+                />
+                <motion.div
+                  key="delete-confirm-sheet"
+                  initial={{ y: '100%', opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: '100%', opacity: 0 }}
+                  transition={{ type: 'spring', damping: 30, stiffness: 350 }}
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    position: 'fixed',
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    maxWidth: 440,
+                    margin: '0 auto',
+                    zIndex: 100051,
+                    background: 'linear-gradient(180deg, #131622 0%, #090a10 100%)',
+                    borderTop: '1px solid rgba(255, 255, 255, 0.14)',
+                    borderLeft: '1px solid rgba(255, 255, 255, 0.08)',
+                    borderRight: '1px solid rgba(255, 255, 255, 0.08)',
+                    borderTopLeftRadius: '26px',
+                    borderTopRightRadius: '26px',
+                    boxShadow: '0 -24px 64px rgba(0, 0, 0, 0.9), 0 0 50px rgba(244, 63, 94, 0.14)',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    paddingBottom: 'max(1.35rem, env(safe-area-inset-bottom, 1.35rem))',
+                  }}
+                >
+                  <div
+                    style={{
+                      height: 3,
+                      width: '100%',
+                      background: 'linear-gradient(90deg, transparent, #f43f5e, transparent)',
+                    }}
+                  />
+                  <div
+                    style={{
+                      padding: '0.85rem 1.25rem 0.75rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
+                      <div
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: '50%',
+                          background: 'rgba(244, 63, 94, 0.15)',
+                          border: '1px solid rgba(244, 63, 94, 0.3)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Trash2 size={15} color="#f43f5e" />
+                      </div>
+                      <div>
+                        <h2 style={{ fontSize: '0.975rem', fontWeight: 700, color: '#f8fafc', margin: 0 }}>
+                          Delete Pending Entry
+                        </h2>
+                        <p style={{ fontSize: '0.725rem', color: '#64748b', margin: 0, marginTop: '1px' }}>
+                          Confirmation required
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteTxn(null)}
+                      aria-label="Close"
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: '50%',
+                        background: 'rgba(255, 255, 255, 0.06)',
+                        border: '1px solid rgba(255, 255, 255, 0.1)',
+                        color: '#94a3b8',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '1.5rem 1.25rem 0.5rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      gap: '0.85rem',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '100%',
+                        padding: '0.875rem 1rem',
+                        borderRadius: '16px',
+                        background: 'rgba(244, 63, 94, 0.06)',
+                        border: '1px solid rgba(244, 63, 94, 0.2)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: '1.5rem',
+                          fontWeight: 800,
+                          color: '#f43f5e',
+                          marginBottom: '2px',
+                        }}
+                      >
+                        ₹{Number(confirmDeleteTxn.amount || 0).toLocaleString('en-IN')}
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 500 }}>
+                        {confirmDeleteTxn.note || 'Entry created'}
+                      </div>
+                    </div>
+
+                    <p style={{ fontSize: '0.875rem', color: '#94a3b8', margin: 0, lineHeight: 1.45 }}>
+                      Are you sure you want to delete this pending transaction?
+                    </p>
+
+                    <div style={{ display: 'flex', gap: '0.625rem', width: '100%', marginTop: '0.35rem' }}>
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
+                        type="button"
+                        onClick={() => setConfirmDeleteTxn(null)}
+                        style={{
+                          flex: 1,
+                          height: 46,
+                          borderRadius: '14px',
+                          background: 'rgba(255, 255, 255, 0.08)',
+                          border: '1px solid rgba(255, 255, 255, 0.14)',
+                          color: '#e2e8f0',
+                          fontWeight: 700,
+                          fontSize: '0.92rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        No
+                      </motion.button>
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
+                        type="button"
+                        onClick={() => {
+                          const targetId = confirmDeleteTxn.id;
+                          setConfirmDeleteTxn(null);
+                          void handleDeletePending(targetId);
+                        }}
+                        style={{
+                          flex: 1.3,
+                          height: 46,
+                          borderRadius: '14px',
+                          background: 'linear-gradient(135deg, #e11d48 0%, #f43f5e 100%)',
+                          border: 'none',
+                          color: '#ffffff',
+                          fontWeight: 700,
+                          fontSize: '0.92rem',
+                          cursor: 'pointer',
+                          boxShadow: '0 4px 16px rgba(244, 63, 94, 0.35)',
+                        }}
+                      >
+                        Yes
+                      </motion.button>
+                    </div>
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
       <style>{`
         @keyframes pulse-border {

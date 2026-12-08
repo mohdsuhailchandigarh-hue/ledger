@@ -139,7 +139,14 @@ export default function AddConnectionCTA({ currentUserId, avatarUrl }: Props) {
   const phoneInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
+  const { isOnline, phase, openOfflineGuard } = useSyncStore();
+  const isOnlineSynced = phase === 'synced' && isOnline;
+
   const handleOpen = () => {
+    if (!isOnlineSynced) {
+      openOfflineGuard('Adding a new person');
+      return;
+    }
     setStep('input');
     setPhone('');
     setPhoneWarning(null);
