@@ -19,13 +19,18 @@ export function OfflineSyncProvider({
 
   useEffect(() => {
     saveActiveUserSnapshot(initialUser);
-    getUserDb(initialUser.id);
+    const db = getUserDb(initialUser.id);
     setPhase('local');
 
+    let syncStartTimer: ReturnType<typeof setTimeout> | null = null;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setOffline();
     } else {
-      void runSync(initialUser.id);
+      // Let local DB reads & UI paint first, then trigger background sync
+      void db.open().catch(() => {});
+      syncStartTimer = setTimeout(() => {
+        void runSync(initialUser.id);
+      }, 60);
     }
 
     const handleOnline = () => {
@@ -47,6 +52,7 @@ export function OfflineSyncProvider({
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      if (syncStartTimer) clearTimeout(syncStartTimer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       document.removeEventListener('visibilitychange', handleVisibility);

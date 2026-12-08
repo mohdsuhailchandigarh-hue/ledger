@@ -251,51 +251,70 @@ export async function runSync(userId: string): Promise<void> {
       const serverConns = (pullData.connections || []) as any[];
       const serverConnIds = new Set(serverConns.map((c) => c.id));
 
+      const connsToPut: LocalConnection[] = [];
       for (const sc of serverConns) {
         if (protectedEntityIds.has(sc.id)) continue;
-        const localConn: LocalConnection = {
+        connsToPut.push({
           ...sc,
           deleted_by_a: Boolean(sc.deleted_by_a),
           deleted_by_b: Boolean(sc.deleted_by_b),
           sync_status: 'synced',
           sync_error: null,
           local_updated_at: Date.now(),
-        };
-        await db.connections.put(localConn);
+        });
+      }
+      if (connsToPut.length > 0) {
+        await db.connections.bulkPut(connsToPut);
       }
 
+      const connsToDelete: string[] = [];
       for (const lc of localConns) {
         if (lc.sync_status === 'synced' && !serverConnIds.has(lc.id) && !protectedEntityIds.has(lc.id)) {
-          await db.connections.delete(lc.id);
+          connsToDelete.push(lc.id);
         }
+      }
+      if (connsToDelete.length > 0) {
+        await db.connections.bulkDelete(connsToDelete);
       }
 
       const serverTxns = (pullData.transactions || []) as any[];
       const serverTxnIds = new Set(serverTxns.map((t) => t.id));
 
+      const txnsToPut: LocalTransaction[] = [];
       for (const st of serverTxns) {
         if (protectedEntityIds.has(st.id)) continue;
-        const localTxn: LocalTransaction = {
+        txnsToPut.push({
           ...st,
           amount: Number(st.amount),
           sync_status: 'synced',
           sync_error: null,
           local_deleted: false,
-        };
-        await db.transactions.put(localTxn);
+        });
+      }
+      if (txnsToPut.length > 0) {
+        await db.transactions.bulkPut(txnsToPut);
       }
 
+      const txnsToDelete: string[] = [];
       for (const lt of localTxns) {
         if (lt.sync_status === 'synced' && !serverTxnIds.has(lt.id) && !protectedEntityIds.has(lt.id)) {
-          await db.transactions.delete(lt.id);
+          txnsToDelete.push(lt.id);
         }
+      }
+      if (txnsToDelete.length > 0) {
+        await db.transactions.bulkDelete(txnsToDelete);
       }
 
       await db.meta.put({ key: 'lastSyncedAt', value: pullData.serverTime });
     });
 
     const failedItems = await refreshOutboxMetrics(userId);
-    if (failedItems.length > 0) {
+    const remainingQueued = await db.outbox.filter((i) => i.status !== 'failed').count();
+
+    if (pendingSyncRequested || remainingQueued > 0) {
+      // More local writes arrived during pull — stay in 'syncing' until next pass finishes
+      store.setPhase('syncing');
+    } else if (failedItems.length > 0) {
       store.setPhase('error');
       store.setOnlineRequests(pullData.onlineRequests || { pendingActions: [], unclaimedConns: [] });
     } else if (typeof navigator === 'undefined' || navigator.onLine) {

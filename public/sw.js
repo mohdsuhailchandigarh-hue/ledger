@@ -1,7 +1,7 @@
 // Shared Ledger — Progressive Web App Service Worker
 // Offline App Shell & Static Asset Caching
 
-const CACHE_NAME = 'shared-ledger-shell-v3';
+const CACHE_NAME = 'shared-ledger-shell-v4';
 
 // Essential static assets & app shells to pre-cache on install
 const PRECACHE_URLS = [
@@ -127,32 +127,74 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Navigation requests (HTML Pages / Layouts / Shell): Network-First with Cache Fallback
+  // 3. Navigation requests (HTML Pages / Layouts / Shell): Instant Cache-First (Stale-While-Revalidate) with fast fallback
   if (request.mode === 'navigate') {
+    const isAppShellRoute =
+      url.pathname === '/dashboard' ||
+      url.pathname === '/connections' ||
+      url.pathname === '/notifications' ||
+      url.pathname.startsWith('/ledger');
+
     event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseClone);
-            });
+      caches.match(request).then((cachedResponse) => {
+        const networkPromise = fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const responseClone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => {
+                cache.put(request, responseClone);
+              });
+            }
+            return networkResponse;
+          })
+          .catch(() => null);
+
+        // If we already have a cached app shell, serve it immediately (0ms) and refresh cache in background
+        if (cachedResponse && isAppShellRoute) {
+          event.waitUntil(networkPromise);
+          return cachedResponse;
+        }
+
+        // For uncached /ledger/<uuid>, race network against 1200ms timeout and fall back to cached /ledger-offline shell
+        const timeoutFallback = new Promise((resolve) => {
+          setTimeout(() => resolve(null), isAppShellRoute ? 1200 : 3500);
+        });
+
+        return Promise.race([networkPromise, timeoutFallback]).then((res) => {
+          if (res) return res;
+          if (cachedResponse) return cachedResponse;
+          if (url.pathname.startsWith('/ledger/')) {
+            return caches.match('/ledger-offline').then((ledgerShell) => ledgerShell || caches.match('/dashboard'));
           }
-          return networkResponse;
-        })
-        .catch(() => {
-          // If offline, serve cached page shell from browser memory
-          return caches.match(request).then((cachedResponse) => {
-            if (cachedResponse) {
-              return cachedResponse;
+          return caches.match('/dashboard').then((dash) => dash || caches.match('/'));
+        });
+      })
+    );
+    return;
+  }
+
+  // 4. Next.js RSC client transitions: fast network race with cache fallback so navigation never stalls on slow networks
+  if (isRscRequest) {
+    event.respondWith(
+      caches.match(request).then((cachedResponse) => {
+        const networkPromise = fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const responseClone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => {
+                cache.put(request, responseClone);
+              });
             }
-            if (url.pathname.startsWith('/ledger/')) {
-              return caches.match('/ledger-offline').then((ledgerShell) => ledgerShell || caches.match('/dashboard'));
-            }
-            // Fallback to cached dashboard or root shell if exact path isn't cached
-            return caches.match('/dashboard').then((dash) => dash || caches.match('/'));
-          });
-        })
+            return networkResponse;
+          })
+          .catch(() => null);
+
+        if (cachedResponse) {
+          event.waitUntil(networkPromise);
+          return cachedResponse;
+        }
+        return networkPromise.then((res) => res || new Response('', { status: 503 }));
+      })
     );
     return;
   }

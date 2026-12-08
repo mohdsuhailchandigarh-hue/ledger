@@ -25,6 +25,7 @@ export default function PullToRefresh({
   const pullDistanceRef = useRef(0);
   const isRefreshingRef = useRef(false);
   const isPullingRef = useRef(false);
+  const isTouchDeviceRef = useRef(false);
 
   useEffect(() => {
     isRefreshingRef.current = isRefreshing;
@@ -60,6 +61,7 @@ export default function PullToRefresh({
 
     // ─── Touch Events ───────────────────────────────────────────
     const handleTouchStart = (e: TouchEvent) => {
+      isTouchDeviceRef.current = true;
       if (isRefreshingRef.current) return;
       if (isModalOpen()) return;
 
@@ -186,6 +188,7 @@ export default function PullToRefresh({
 
     // ─── Mouse Drag Events (for desktop testing & trackpads) ───
     const handleMouseDown = (e: MouseEvent) => {
+      if (isTouchDeviceRef.current) return;
       if (e.button !== 0 || isRefreshingRef.current) return;
       if (isModalOpen()) return;
       if (getScrollTop() > 2) return;

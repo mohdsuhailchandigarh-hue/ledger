@@ -150,7 +150,6 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
           if (prev.some((c) => c.id === detail.id)) return prev;
           return [detail, ...prev];
         });
-        router.refresh();
       }
     };
 
@@ -159,40 +158,16 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
       if (detail && detail.connectionId) {
         markConnectionDeleted(detail.connectionId);
         setItems((prev) => prev.filter((c) => c.id !== detail.connectionId));
-        router.refresh();
       }
-    };
-
-    const handleFocus = () => {
-      router.refresh();
     };
 
     window.addEventListener('ledger:connection-created', handleCreated);
     window.addEventListener('ledger:connection-deleted', handleDeleted);
-    window.addEventListener('focus', handleFocus);
     return () => {
       window.removeEventListener('ledger:connection-created', handleCreated);
       window.removeEventListener('ledger:connection-deleted', handleDeleted);
-      window.removeEventListener('focus', handleFocus);
     };
-  }, [router]);
-
-  useEffect(() => {
-    const handlePageShow = (e: PageTransitionEvent) => {
-      router.refresh();
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        router.refresh();
-      }
-    };
-    window.addEventListener('pageshow', handlePageShow);
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.removeEventListener('pageshow', handlePageShow);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [router]);
+  }, []);
 
   const openLedger = useCallback(async (connId: string, peerData: any, currentBalance: number) => {
     if (typeof window !== 'undefined') {
@@ -272,9 +247,7 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
     if (typeof window !== 'undefined' && window.history.state?.ledgerOpen) {
       window.history.back();
     }
-    // Silently refresh dashboard balances in background
-    router.refresh();
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -283,7 +256,6 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
         if (current) {
           document.body.style.overflow = '';
           document.documentElement.style.overflow = '';
-          router.refresh();
           return null;
         }
         return null;
@@ -292,7 +264,7 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [router]);
+  }, []);
 
 
   const reloadActiveLedger = useCallback(async () => {

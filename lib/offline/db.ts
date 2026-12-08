@@ -76,8 +76,32 @@ export function getActiveUserSnapshot(): LocalUserProfile | null {
 export function clearActiveUserSnapshot(): void {
   if (typeof window === 'undefined') return;
   try {
+    const active = getActiveUserSnapshot();
+    if (active?.id) {
+      localStorage.removeItem(`sl_metrics_snap_v1_${active.id}`);
+    }
     localStorage.removeItem(ACTIVE_USER_KEY);
   } catch {
     // Ignore
+  }
+}
+
+export function saveDashboardSnap(userId: string, metrics: any): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(`sl_metrics_snap_v1_${userId}`, JSON.stringify(metrics));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function getDashboardSnap(userId: string): any | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`sl_metrics_snap_v1_${userId}`);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
   }
 }

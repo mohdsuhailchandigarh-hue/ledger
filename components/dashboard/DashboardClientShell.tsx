@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect, useLayoutEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { getUserDb } from '@/lib/offline/db';
+import { getUserDb, getDashboardSnap, saveDashboardSnap } from '@/lib/offline/db';
 import { computeDashboardMetrics } from '@/lib/offline/calculations';
 import { useSyncStore } from '@/lib/offline/syncStore';
 import { runSync } from '@/lib/offline/syncEngine';
@@ -24,14 +24,28 @@ export default function DashboardClientShell({
 }) {
   const db = useMemo(() => getUserDb(user.id), [user.id]);
   const { phase, isOnline, onlineRequests } = useSyncStore();
+  const [cachedSnap, setCachedSnap] = useState<any>(null);
+
+  useLayoutEffect(() => {
+    const snap = getDashboardSnap(user.id);
+    if (snap) setCachedSnap(snap);
+  }, [user.id]);
 
   const connections = useLiveQuery(() => db.connections.toArray(), [db]);
   const transactions = useLiveQuery(() => db.transactions.toArray(), [db]);
 
-  const metrics = useMemo(() => {
+  const liveMetrics = useMemo(() => {
     if (!connections || !transactions) return null;
     return computeDashboardMetrics(connections, transactions, user.id);
   }, [connections, transactions, user.id]);
+
+  useEffect(() => {
+    if (liveMetrics) {
+      saveDashboardSnap(user.id, liveMetrics);
+    }
+  }, [liveMetrics, user.id]);
+
+  const metrics = liveMetrics || cachedSnap;
 
   // Strictly gate pending approval counts & unclaimed connections behind online + synced
   const canShowOnlineRequests = phase === 'synced' && isOnline && Boolean(onlineRequests);

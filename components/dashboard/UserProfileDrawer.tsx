@@ -30,6 +30,7 @@ import { useSwipeDownDismiss } from '@/lib/hooks/useSwipeDownDismiss';
 import AvatarAdjustModal from '@/components/dashboard/AvatarAdjustModal';
 import { extractPaletteFromUrl, type ExtractedPalette, DEFAULT_PALETTE } from '@/lib/utils/colorExtractor';
 import { useSyncStore } from '@/lib/offline/syncStore';
+import { clearActiveUserSnapshot } from '@/lib/offline/db';
 
 type Props = {
   isOpen: boolean;
@@ -100,6 +101,9 @@ function SlideToSignOut() {
           navigator.vibrate(25);
         }
       } catch {}
+
+      // Clear local cached snapshot before signing out
+      clearActiveUserSnapshot();
 
       // Submit logout form
       setTimeout(() => {
@@ -224,12 +228,14 @@ function SlideToSignOut() {
 
         {/* Draggable Slider Thumb */}
         <motion.div
+          data-prevent-drag="true"
           drag={isCompleted ? false : 'x'}
           dragConstraints={{ left: 0, right: maxDrag }}
           dragElastic={0.06}
           dragMomentum={false}
           onDragEnd={handleDragEnd}
           onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
           whileHover={isCompleted ? undefined : { scale: 1.04 }}
           whileTap={isCompleted ? undefined : { scale: 0.96 }}
           style={{

@@ -116,6 +116,7 @@ html {
   width: 100%;
   min-height: 100%;
   overflow-x: clip;
+  overscroll-behavior-y: contain;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   background-color: var(--bg-base);
@@ -147,6 +148,7 @@ body {
   width: 100%;
   min-height: 100%;
   overflow-x: clip;
+  overscroll-behavior-y: contain;
 }
 
 /* Ensure links and interactive items show pointer cursor, not text cursor */
@@ -163,19 +165,21 @@ input[type="submit"],
   touch-action: manipulation;
 }
 
-.hover-bg-elevated:hover {
-  background: rgba(255, 255, 255, 0.065) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
+@media (hover: hover) {
+  .hover-bg-elevated:hover {
+    background: rgba(255, 255, 255, 0.065) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+  }
+
+  .hover-signout:hover {
+    background: rgba(244, 63, 94, 0.12) !important;
+    border-color: rgba(244, 63, 94, 0.35) !important;
+  }
 }
 
 .hover-bg-elevated:active {
   transform: scale(0.985);
   background: rgba(255, 255, 255, 0.08) !important;
-}
-
-.hover-signout:hover {
-  background: rgba(244, 63, 94, 0.12) !important;
-  border-color: rgba(244, 63, 94, 0.35) !important;
 }
 
 .hover-signout:active {
@@ -348,19 +352,21 @@ body,
   isolation: isolate;
 }
 
-.apple-glass-pill-bar:hover {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: linear-gradient(
-    135deg,
-    rgba(36, 35, 43, 0.95) 0%,
-    rgba(30, 29, 36, 0.96) 40%,
-    rgba(22, 21, 27, 0.98) 100%
-  );
-  box-shadow:
-    0 16px 42px -6px rgba(0, 0, 0, 0.65),
-    0 4px 14px rgba(0, 0, 0, 0.4),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.25);
+@media (hover: hover) {
+  .apple-glass-pill-bar:hover {
+    border-color: rgba(255, 255, 255, 0.24);
+    background: linear-gradient(
+      135deg,
+      rgba(36, 35, 43, 0.95) 0%,
+      rgba(30, 29, 36, 0.96) 40%,
+      rgba(22, 21, 27, 0.98) 100%
+    );
+    box-shadow:
+      0 16px 42px -6px rgba(0, 0, 0, 0.65),
+      0 4px 14px rgba(0, 0, 0, 0.4),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.28),
+      inset 0 -1px 1px 0 rgba(0, 0, 0, 0.25);
+  }
 }
 
 .apple-glass-pill-bar::before {
@@ -976,6 +982,8 @@ body,
 .scroll-area {
   overflow-y: auto;
   overflow-x: hidden;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
 }
@@ -1096,6 +1104,7 @@ body.ledger-view-open .add-connection-fab {
 .ledger-popup-scroll {
   overflow-y: auto !important;
   overflow-x: hidden !important;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch !important;
   overscroll-behavior: contain !important;
   scrollbar-width: thin;

@@ -184,6 +184,7 @@ export function useSwipeDownDismiss({
       const target = e.target as HTMLElement;
 
       const isInteractive = !!target.closest('button, input, a, select, textarea, [data-prevent-drag="true"]');
+      const isSwipeRow = !!target.closest('[data-swipe-row="true"]');
       const isHeader = !!target.closest(headerSelector);
 
       const scrollEl = getScrollElement();
@@ -199,12 +200,13 @@ export function useSwipeDownDismiss({
         lastTime: performance.now(),
         velocity: 0,
         isHeaderTarget: isHeader,
-        isInteractiveTarget: isInteractive,
+        isInteractiveTarget: isInteractive || (isSwipeRow && currentScrollTop > 2),
         startScrollTop: currentScrollTop,
         directionDecided: false,
       };
 
       // Reset transitions so sheet binds 1:1 immediately to finger touch
+      sheetEl.style.willChange = 'transform';
       sheetEl.style.transition = 'none';
       sheetEl.style.animation = 'none';
       if (backdropRef.current) {
@@ -232,13 +234,13 @@ export function useSwipeDownDismiss({
 
       // Determine initial gesture direction
       if (!g.directionDecided) {
-        if (Math.abs(deltaY) < 4 && Math.abs(deltaX) < 4) {
+        if (Math.abs(deltaY) < 3 && Math.abs(deltaX) < 3) {
           return;
         }
         g.directionDecided = true;
 
-        // If predominantly horizontal, ignore sheet drag
-        if (Math.abs(deltaX) > Math.abs(deltaY) + 2) {
+        // If predominantly horizontal, ignore sheet drag so swipe rows work cleanly on Android
+        if (Math.abs(deltaX) >= Math.abs(deltaY)) {
           g.isTracking = false;
           return;
         }
@@ -280,8 +282,8 @@ export function useSwipeDownDismiss({
         return;
       }
 
-      // ─── Content Area Drag: Active when user is at the top of the popup (scrollTop <= 0) ───
-      if (currentScrollTop <= 0 && deltaY > 0) {
+      // ─── Content Area Drag: Active when user is at the top of the popup (scrollTop <= 2 handles Android fractional DPR) ───
+      if (currentScrollTop <= 2 && g.startScrollTop <= 2 && deltaY > 0) {
         g.startY = touch.clientY;
         g.isDraggingSheet = true;
         if (e.cancelable) e.preventDefault();

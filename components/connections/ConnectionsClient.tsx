@@ -18,6 +18,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { markConnectionDeleted, markConnectionCreated, reconcileConnections } from '@/lib/utils/connectionSync';
 import { useSyncStore } from '@/lib/offline/syncStore';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { getUserDb } from '@/lib/offline/db';
+import { getActiveConnections, computeConnectionBalance } from '@/lib/offline/calculations';
 
 function formatDate(isoStr: string): string {
   // Show as calendar date, not relative time
@@ -100,21 +103,37 @@ export default function ConnectionsClient({
   const [pendingList, setPendingList] = useState<ConnectionReq[]>(pendingRequests);
   const [items, setItems] = useState<Connection[]>(() => reconcileConnections(connections));
   const [mounted, setMounted] = useState(false);
-  const { phase, isOnline, openOfflineGuard } = useSyncStore();
+  const { phase, isOnline, onlineRequests, openOfflineGuard } = useSyncStore();
   const isOnlineSynced = phase === 'synced' && isOnline;
+
+  const db = useMemo(() => getUserDb(currentUserId), [currentUserId]);
+  const liveDbConns = useLiveQuery(() => db.connections.toArray(), [db]);
 
   useEffect(() => {
     setMounted(true);
-    setItems(reconcileConnections(connections));
   }, []);
 
   useEffect(() => {
-    setPendingList(pendingRequests);
-  }, [pendingRequests]);
+    if (isOnlineSynced && onlineRequests?.pendingActions) {
+      const reqs = (onlineRequests.pendingActions as any[]).filter(
+        (a) => a.itemType === 'connection_request'
+      );
+      setPendingList(reqs as any[]);
+    } else if (!isOnlineSynced) {
+      setPendingList([]);
+    } else {
+      setPendingList(pendingRequests);
+    }
+  }, [pendingRequests, isOnlineSynced, onlineRequests]);
 
   useEffect(() => {
-    setItems(reconcileConnections(connections));
-  }, [connections]);
+    if (liveDbConns) {
+      const active = getActiveConnections(liveDbConns, currentUserId);
+      setItems(active as any[]);
+    } else if (connections.length > 0) {
+      setItems(reconcileConnections(connections));
+    }
+  }, [liveDbConns, connections, currentUserId]);
 
   const handleDeleteSuccess = useCallback((deletedId: string) => {
     markConnectionDeleted(deletedId);
@@ -143,7 +162,6 @@ export default function ConnectionsClient({
           if (prev.some((c) => c.id === detail.id)) return prev;
           return [detail, ...prev];
         });
-        router.refresh();
       }
     };
 
@@ -152,103 +170,71 @@ export default function ConnectionsClient({
       if (detail && detail.connectionId) {
         markConnectionDeleted(detail.connectionId);
         setItems((prev) => prev.filter((c) => c.id !== detail.connectionId));
-        router.refresh();
       }
-    };
-
-    const handleFocus = () => {
-      router.refresh();
     };
 
     window.addEventListener('ledger:connection-created', handleCreated);
     window.addEventListener('ledger:connection-deleted', handleDeleted);
-    window.addEventListener('focus', handleFocus);
     return () => {
       window.removeEventListener('ledger:connection-created', handleCreated);
       window.removeEventListener('ledger:connection-deleted', handleDeleted);
-      window.removeEventListener('focus', handleFocus);
     };
-  }, [router]);
-
-  useEffect(() => {
-    const handlePageShow = (e: PageTransitionEvent) => {
-      router.refresh();
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        router.refresh();
-      }
-    };
-    window.addEventListener('pageshow', handlePageShow);
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.removeEventListener('pageshow', handlePageShow);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [router]);
+  }, []);
 
   const openLedger = useCallback(async (connId: string, peerData: any, currentBalance: number = 0) => {
-    // 1. Immediately show the in-app bottom sheet with instant skeleton (0ms!)
-    setActiveLedger({
-      connectionId: connId,
-      peer: peerData,
-      netBalance: currentBalance,
-      transactions: null,
-      isDisconnected: false,
-      error: null,
-    });
-
     if (typeof window !== 'undefined') {
       window.history.pushState({ ledgerOpen: true }, '');
     }
 
-    // 2. Fetch full transactions via Server Action with safety timeout
     try {
-      const timeoutPromise = new Promise<{ error: string }>((resolve) =>
-        setTimeout(() => resolve({ error: 'Connection timed out. Tap retry.' }), 7500)
-      );
-
-      const res = await Promise.race([
-        getLedgerDetailsAction(connId),
-        timeoutPromise,
+      const [conn, rawTxns] = await Promise.all([
+        db.connections.get(connId),
+        db.transactions
+          .where('connection_id')
+          .equals(connId)
+          .filter((t) => !t.local_deleted)
+          .toArray(),
       ]);
 
-      if (res && !('error' in res)) {
-        setActiveLedger({
-          connectionId: res.connectionId,
-          peer: res.peer,
-          netBalance: res.netBalance,
-          transactions: res.transactions,
-          isDisconnected: res.isDisconnected,
-          hasMore: res.hasMore,
-          totalCount: res.totalCount,
-          totalPendingCount: res.totalPendingCount,
-          error: null,
-        });
-      } else {
-        const errorMsg = (res && 'error' in res) ? res.error : 'Failed to load ledger';
-        console.warn('[ConnectionsClient] Failed to load ledger details:', errorMsg);
-        setActiveLedger((current) => {
-          if (!current || current.connectionId !== connId) return current;
-          return {
-            ...current,
-            transactions: [],
-            error: errorMsg,
-          };
-        });
-      }
+      const sortedTxns = [...rawTxns].sort((a, b) => {
+        const dateA = a.transaction_date || a.created_at.slice(0, 10);
+        const dateB = b.transaction_date || b.created_at.slice(0, 10);
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+
+      const isPersonal = conn ? !conn.user_b_id : peerData?.isPersonal;
+      const isUserA = conn ? conn.user_a_id === currentUserId : true;
+      const isDisconnected = conn
+        ? !isPersonal && ((isUserA && conn.deleted_by_b) || (!isUserA && conn.deleted_by_a))
+        : false;
+      const netBal = conn
+        ? computeConnectionBalance(rawTxns, connId, currentUserId)
+        : currentBalance;
+
+      setActiveLedger({
+        connectionId: connId,
+        peer: peerData,
+        netBalance: netBal,
+        transactions: sortedTxns,
+        isDisconnected,
+        hasMore: false,
+        totalCount: sortedTxns.length,
+        totalPendingCount: sortedTxns.filter((t) => t.status === 'pending').length,
+        error: null,
+      });
     } catch (e: any) {
-      console.error('Failed to load ledger details:', e);
-      setActiveLedger((current) => {
-        if (!current || current.connectionId !== connId) return current;
-        return {
-          ...current,
-          transactions: [],
-          error: e?.message || 'Failed to load ledger. Tap retry.',
-        };
+      console.error('Failed to load local ledger details:', e);
+      setActiveLedger({
+        connectionId: connId,
+        peer: peerData,
+        netBalance: currentBalance,
+        transactions: [],
+        isDisconnected: false,
+        error: e?.message || 'Failed to load ledger.',
       });
     }
-  }, []);
+  }, [db, currentUserId]);
 
   // Listen for programmatic ledger open requests
   useEffect(() => {
@@ -272,8 +258,7 @@ export default function ConnectionsClient({
     if (typeof window !== 'undefined' && window.history.state?.ledgerOpen) {
       window.history.back();
     }
-    router.refresh();
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -282,7 +267,6 @@ export default function ConnectionsClient({
         if (current) {
           document.body.style.overflow = '';
           document.documentElement.style.overflow = '';
-          router.refresh();
           return null;
         }
         return null;
@@ -291,46 +275,12 @@ export default function ConnectionsClient({
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [router]);
-
+  }, []);
 
   const reloadActiveLedger = useCallback(async () => {
     if (!activeLedger) return;
-    setActiveLedger((current) => current ? { ...current, transactions: null, error: null } : null);
-    try {
-      const timeoutPromise = new Promise<{ error: string }>((resolve) =>
-        setTimeout(() => resolve({ error: 'Connection timed out. Tap retry.' }), 7500)
-      );
-      const res = await Promise.race([
-        getLedgerDetailsAction(activeLedger.connectionId),
-        timeoutPromise,
-      ]);
-      if (res && !('error' in res)) {
-        setActiveLedger({
-          connectionId: res.connectionId,
-          peer: res.peer,
-          netBalance: res.netBalance,
-          transactions: res.transactions,
-          isDisconnected: res.isDisconnected,
-          hasMore: res.hasMore,
-          totalCount: res.totalCount,
-          totalPendingCount: res.totalPendingCount,
-          error: null,
-        });
-      } else {
-        const errorMsg = (res && 'error' in res) ? res.error : 'Failed to reload ledger';
-        setActiveLedger((current) =>
-          current ? { ...current, transactions: [], error: errorMsg } : null
-        );
-      }
-      router.refresh();
-    } catch (e: any) {
-      console.error('Failed to reload ledger:', e);
-      setActiveLedger((current) =>
-        current ? { ...current, transactions: [], error: e?.message || 'Failed to reload' } : null
-      );
-    }
-  }, [activeLedger, router]);
+    await openLedger(activeLedger.connectionId, activeLedger.peer, activeLedger.netBalance);
+  }, [activeLedger, openLedger]);
 
   // ── Derived data ──────────────────────────────────────────
   const personalContacts = items.filter(c => !c.user_b);

@@ -304,10 +304,12 @@ function SwipeablePendingRow({
 
       {/* Foreground Swipeable Item */}
       <motion.div
+        data-swipe-row="true"
         drag="x"
         dragDirectionLock
+        dragMomentum={false}
         dragConstraints={{ left: -140, right: 0 }}
-        dragElastic={{ left: 0.25, right: 0.04 }}
+        dragElastic={{ left: 0.2, right: 0.02 }}
         style={{
           x,
           touchAction: 'pan-y',
@@ -323,7 +325,11 @@ function SwipeablePendingRow({
           transition: 'background 0.15s ease',
         }}
         whileDrag={{ cursor: 'grabbing' }}
-        onMouseEnter={() => setIsHovered(true)}
+        onMouseEnter={() => {
+          if (typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches) {
+            setIsHovered(true);
+          }
+        }}
         onMouseLeave={() => setIsHovered(false)}
         onClick={() => {
           if (isOpen) {
@@ -602,20 +608,34 @@ export default function LedgerTimeline({
     [currentUserId, onPendingTxnDeleted]
   );
 
-  // 1. Compute running balance after each transaction (backwards from current netBalance)
-  // For pending transactions: calculate the potential balance if this pending entry were accepted, and flag as pending
+  // 1. Compute running balance chronologically from oldest (bottom) to newest (top)
+  // For pending transactions: accumulate potential deltas cumulatively so each pending row
+  // shows the estimated balance if all pending entries up to that point are accepted.
   const balanceDataMap = useMemo(() => {
     const map = new Map<string, { balance: number; isPending: boolean }>();
-    let currentConfirmed = netBalance;
 
+    let visibleAcceptedSum = 0;
     for (const txn of visibleTransactions) {
+      visibleAcceptedSum += getConfirmedTxnDelta(txn, currentUserId);
+    }
+
+    let runningConfirmed = netBalance - visibleAcceptedSum;
+    let cumulativePendingDelta = 0;
+
+    for (let i = visibleTransactions.length - 1; i >= 0; i--) {
+      const txn = visibleTransactions[i];
       if (txn.status === 'pending') {
-        const potentialDelta = getTxnPotentialDelta(txn, currentUserId);
-        const pendingEstimatedBal = currentConfirmed + potentialDelta;
-        map.set(txn.id, { balance: pendingEstimatedBal, isPending: true });
+        cumulativePendingDelta += getTxnPotentialDelta(txn, currentUserId);
+        map.set(txn.id, {
+          balance: runningConfirmed + cumulativePendingDelta,
+          isPending: true,
+        });
       } else {
-        map.set(txn.id, { balance: currentConfirmed, isPending: false });
-        currentConfirmed -= getConfirmedTxnDelta(txn, currentUserId);
+        runningConfirmed += getConfirmedTxnDelta(txn, currentUserId);
+        map.set(txn.id, {
+          balance: runningConfirmed,
+          isPending: false,
+        });
       }
     }
     return map;
@@ -820,7 +840,9 @@ export default function LedgerTimeline({
                   }}
                   onClick={() => canApprove && setApprovalTxn(txn)}
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+                    if (typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches) {
+                      e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+                    }
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.background = 'transparent';
