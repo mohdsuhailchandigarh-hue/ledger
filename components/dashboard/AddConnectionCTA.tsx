@@ -24,6 +24,10 @@ import {
 import { useRouter } from 'next/navigation';
 import { useSwipeDownDismiss } from '@/lib/hooks/useSwipeDownDismiss';
 import { markConnectionCreated } from '@/lib/utils/connectionSync';
+import { useSyncStore } from '@/lib/offline/syncStore';
+import { getActiveUserSnapshot } from '@/lib/offline/db';
+import { localCreatePersonalContact } from '@/lib/offline/localMutations';
+import { runSync } from '@/lib/offline/syncEngine';
 
 type Props = {
   currentUserId: string;
@@ -244,6 +248,23 @@ export default function AddConnectionCTA({ currentUserId, avatarUrl }: Props) {
     setIsChecking(true);
     setInputError(null);
 
+    const { isOnline, phase } = useSyncStore.getState();
+    if (!isOnline || phase !== 'synced') {
+      setFoundUser(null);
+      setExistingConnectionId(null);
+      setDuplicateConnectionId(null);
+      setPendingRequestId(null);
+      setPersonalName('');
+      setPersonalError(null);
+      setPersonalSuccess(null);
+      setStep('not_found');
+      setIsChecking(false);
+      setTimeout(() => {
+        nameInputRef.current?.focus();
+      }, 150);
+      return;
+    }
+
     try {
       const res = await checkPhoneForContactAction(phone);
       if (res.error) {
@@ -274,8 +295,19 @@ export default function AddConnectionCTA({ currentUserId, avatarUrl }: Props) {
           nameInputRef.current?.focus();
         }, 150);
       }
-    } catch (err: any) {
-      setInputError(err.message || 'Failed to search database. Please try again.');
+    } catch {
+      // Network error during lookup — gracefully fall back to offline personal contact creation
+      setFoundUser(null);
+      setExistingConnectionId(null);
+      setDuplicateConnectionId(null);
+      setPendingRequestId(null);
+      setPersonalName('');
+      setPersonalError(null);
+      setPersonalSuccess(null);
+      setStep('not_found');
+      setTimeout(() => {
+        nameInputRef.current?.focus();
+      }, 150);
     } finally {
       setIsChecking(false);
     }
@@ -376,7 +408,13 @@ export default function AddConnectionCTA({ currentUserId, avatarUrl }: Props) {
     setPersonalError(null);
     setDuplicateConnectionId(null);
     try {
-      const res = await createPersonalContactAction(personalName.trim(), `+91${phone}`);
+      const activeUser = getActiveUserSnapshot() || {
+        id: currentUserId,
+        username: '',
+        name: '',
+        avatar_url: avatarUrl ?? null,
+      };
+      const res = await localCreatePersonalContact(activeUser, personalName.trim(), phone);
       if (res.error) {
         if (res.error === 'DUPLICATE') {
           setPersonalError('A contact with this mobile number already exists in your ledger.');
@@ -389,11 +427,13 @@ export default function AddConnectionCTA({ currentUserId, avatarUrl }: Props) {
         return;
       }
 
+      void runSync(currentUserId);
+
       const newConn = {
         id: res.connectionId!,
         created_at: new Date().toISOString(),
         contact_name: personalName.trim(),
-        contact_phone: `+91${phone}`,
+        contact_phone: phone,
         user_a_id: currentUserId,
         user_b_id: null,
         user_a: { id: currentUserId, name: '', username: '', avatar_url: avatarUrl },

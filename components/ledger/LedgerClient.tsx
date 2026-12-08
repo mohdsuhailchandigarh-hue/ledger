@@ -8,7 +8,9 @@ import AnimatedCounter from '@/components/motion/AnimatedCounter';
 import { Plus, ArrowLeft, Trash2, AlertTriangle, X, Edit2, Check, Sparkles, UserPlus, Clock, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { deleteLedgerAction, updateContactNameAction, sendConnectionRequestAction, respondToConnectionRequestAction, cancelConnectionRequestAction } from '@/lib/actions/connection.actions';
+import { sendConnectionRequestAction, respondToConnectionRequestAction, cancelConnectionRequestAction } from '@/lib/actions/connection.actions';
+import { localUpdateContact, localDeleteLedger } from '@/lib/offline/localMutations';
+import { runSync } from '@/lib/offline/syncEngine';
 import { loadMoreTransactionsAction } from '@/lib/actions/transaction.actions';
 import { markConnectionDeleted } from '@/lib/utils/connectionSync';
 
@@ -102,7 +104,7 @@ export default function LedgerClient({
     setIsSavingName(true);
     setNameError(null);
     try {
-      const res = await updateContactNameAction(connectionId, trimmed, cleanPhone);
+      const res = await localUpdateContact(currentUserId, connectionId, trimmed, cleanPhone);
       if (res?.error) {
         setNameError(res.error);
       } else {
@@ -111,7 +113,7 @@ export default function LedgerClient({
           setDisplayPhone(res.phone);
         }
         setShowEditName(false);
-        router.refresh();
+        void runSync(currentUserId);
         if (onRefresh) onRefresh();
       }
     } catch (err: any) {
@@ -255,7 +257,7 @@ export default function LedgerClient({
   function handleDelete() {
     setDeleteError(null);
     startDeleteTransition(async () => {
-      const result = await deleteLedgerAction(connectionId);
+      const result = await localDeleteLedger(currentUserId, connectionId);
       if (result.error) {
         setDeleteError(result.error);
       } else {
@@ -265,10 +267,10 @@ export default function LedgerClient({
             new CustomEvent('ledger:connection-deleted', { detail: { connectionId } })
           );
         }
+        void runSync(currentUserId);
         if (onDeleteSuccess) {
           onDeleteSuccess(connectionId);
         }
-        router.refresh();
         if (onBack) {
           onBack();
         } else {

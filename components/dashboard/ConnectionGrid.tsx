@@ -12,6 +12,10 @@ import { resolveConnectionPeerName } from '@/lib/utils/connection';
 import { sendConnectionRequestAction, respondToConnectionRequestAction } from '@/lib/actions/connection.actions';
 import { useBodyScrollLock } from '@/lib/hooks/useBodyScrollLock';
 import { markConnectionDeleted, markConnectionCreated, reconcileConnections } from '@/lib/utils/connectionSync';
+import { getUserDb } from '@/lib/offline/db';
+import { computeConnectionBalance } from '@/lib/offline/calculations';
+import { SyncBadge } from '@/components/offline/SyncBadge';
+import type { SyncStatus } from '@/lib/offline/types';
 
 type Connection = {
   id: string;
@@ -22,6 +26,8 @@ type Connection = {
   created_at: string;
   isUnclaimedForMe?: boolean;
   requestInfo?: { id: string; status: string; isFromMe: boolean } | null;
+  sync_status?: SyncStatus;
+  sync_error?: string | null;
 };
 
 type Props = {
@@ -37,6 +43,8 @@ type Props = {
     created_at: string;
     transaction_date?: string | null;
     status?: 'pending' | 'accepted' | 'rejected' | 'canceled';
+    sync_status?: SyncStatus;
+    sync_error?: string | null;
   }>;
 };
 
@@ -187,67 +195,60 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
   }, [router]);
 
   const openLedger = useCallback(async (connId: string, peerData: any, currentBalance: number) => {
-    // 1. Immediately show the in-app bottom sheet with instant skeleton (0ms!)
-    setActiveLedger({
-      connectionId: connId,
-      peer: peerData,
-      netBalance: currentBalance,
-      transactions: null,
-      isDisconnected: false,
-      error: null,
-    });
-
     if (typeof window !== 'undefined') {
       window.history.pushState({ ledgerOpen: true }, '');
     }
 
-    // 2. Fetch full transactions via Server Action with safety timeout
     try {
-      const timeoutPromise = new Promise<{ error: string }>((resolve) =>
-        setTimeout(() => resolve({ error: 'Connection timed out. Tap retry.' }), 7500)
-      );
-
-      const res = await Promise.race([
-        getLedgerDetailsAction(connId),
-        timeoutPromise,
+      const db = getUserDb(currentUserId);
+      const [conn, rawTxns] = await Promise.all([
+        db.connections.get(connId),
+        db.transactions
+          .where('connection_id')
+          .equals(connId)
+          .filter((t) => !t.local_deleted)
+          .toArray(),
       ]);
 
-      if (res && !('error' in res)) {
-        setActiveLedger({
-          connectionId: res.connectionId,
-          peer: res.peer,
-          netBalance: res.netBalance,
-          transactions: res.transactions,
-          isDisconnected: res.isDisconnected,
-          hasMore: res.hasMore,
-          totalCount: res.totalCount,
-          totalPendingCount: res.totalPendingCount,
-          error: null,
-        });
-      } else {
-        const errorMsg = (res && 'error' in res) ? res.error : 'Failed to load ledger';
-        console.warn('[ConnectionGrid] Failed to load ledger details:', errorMsg);
-        setActiveLedger((current) => {
-          if (!current || current.connectionId !== connId) return current;
-          return {
-            ...current,
-            transactions: [],
-            error: errorMsg,
-          };
-        });
-      }
+      const sortedTxns = [...rawTxns].sort((a, b) => {
+        const dateA = a.transaction_date || a.created_at.slice(0, 10);
+        const dateB = b.transaction_date || b.created_at.slice(0, 10);
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+
+      const isPersonal = conn ? !conn.user_b_id : peerData?.isPersonal;
+      const isUserA = conn ? conn.user_a_id === currentUserId : true;
+      const isDisconnected = conn
+        ? !isPersonal && ((isUserA && conn.deleted_by_b) || (!isUserA && conn.deleted_by_a))
+        : false;
+      const netBal = conn
+        ? computeConnectionBalance(rawTxns, connId, currentUserId)
+        : currentBalance;
+
+      setActiveLedger({
+        connectionId: connId,
+        peer: peerData,
+        netBalance: netBal,
+        transactions: sortedTxns,
+        isDisconnected,
+        hasMore: false,
+        totalCount: sortedTxns.length,
+        totalPendingCount: sortedTxns.filter((t) => t.status === 'pending').length,
+        error: null,
+      });
     } catch (e: any) {
-      console.error('Failed to load ledger details:', e);
-      setActiveLedger((current) => {
-        if (!current || current.connectionId !== connId) return current;
-        return {
-          ...current,
-          transactions: [],
-          error: e?.message || 'Failed to load ledger. Tap retry.',
-        };
+      console.error('Failed to load local ledger details:', e);
+      setActiveLedger({
+        connectionId: connId,
+        peer: peerData,
+        netBalance: currentBalance,
+        transactions: [],
+        isDisconnected: false,
+        error: e?.message || 'Failed to load ledger.',
       });
     }
-  }, []);
+  }, [currentUserId]);
 
   // Listen for programmatic ledger open requests (e.g. right after a new connection is created)
   useEffect(() => {
@@ -1010,9 +1011,23 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
                           textOverflow: 'ellipsis',
                           margin: 0,
                           lineHeight: 1.3,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
                         }}
                       >
-                        {subtitle}
+                        <SyncBadge
+                          syncStatus={
+                            conn.sync_status === 'pending_sync' ||
+                            conn.sync_status === 'syncing' ||
+                            conn.sync_status === 'error'
+                              ? conn.sync_status
+                              : latestTxn?.sync_status
+                          }
+                          syncError={conn.sync_error || latestTxn?.sync_error}
+                          compact
+                        />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</span>
                       </p>
                     </div>
 

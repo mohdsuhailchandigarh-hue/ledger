@@ -82,7 +82,7 @@ export async function checkPhoneForContactAction(phone: string) {
   return { existingUser: null };
 }
 
-export async function createPersonalContactAction(name: string, phone: string) {
+export async function createPersonalContactAction(name: string, phone: string, id?: string) {
   const currentUser = await getUserFromSession();
   if (!currentUser) return { error: 'Unauthorized' };
 
@@ -94,13 +94,18 @@ export async function createPersonalContactAction(name: string, phone: string) {
 
   console.log('[createPersonalContact] Attempting insert:', { userId: currentUser.id, phone: trimmedPhone });
 
+  const insertPayload: Record<string, any> = {
+    user_a_id: currentUser.id,
+    contact_name: trimmedName,
+    contact_phone: trimmedPhone,
+  };
+  if (id) {
+    insertPayload.id = id;
+  }
+
   const { data, error } = await supabaseAdmin
     .from('connections')
-    .insert({
-      user_a_id: currentUser.id,
-      contact_name: trimmedName,
-      contact_phone: trimmedPhone,
-    })
+    .insert(insertPayload)
     .select('id')
     .single();
 

@@ -18,8 +18,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import ApprovalOverlay from './ApprovalOverlay';
-import { cancelPendingTransactionAction } from '@/lib/actions/transaction.actions';
 import { useRouter } from 'next/navigation';
+import { SyncBadge } from '@/components/offline/SyncBadge';
+import { useSyncStore } from '@/lib/offline/syncStore';
+import { localCancelPendingTransaction } from '@/lib/offline/localMutations';
+import { runSync } from '@/lib/offline/syncEngine';
+import type { SyncStatus } from '@/lib/offline/types';
 
 type Transaction = {
   id: string;
@@ -31,6 +35,8 @@ type Transaction = {
   transaction_date?: string | null; // YYYY-MM-DD
   creator: { id: string; name: string; username: string };
   counterparty: { id: string; name: string; username: string };
+  sync_status?: SyncStatus;
+  sync_error?: string | null;
 };
 
 type Props = {
@@ -426,6 +432,7 @@ function SwipeablePendingRow({
               <Trash2 size={10} />
               Slide left to delete
             </span>
+            <SyncBadge syncStatus={txn.sync_status} syncError={txn.sync_error} compact />
           </p>
         </div>
 
@@ -542,6 +549,8 @@ export default function LedgerTimeline({
   onPendingTxnDeleted,
 }: Props) {
   const router = useRouter();
+  const { phase, isOnline } = useSyncStore();
+  const canShowOnlineApprovals = phase === 'synced' && isOnline;
   const [approvalTxn, setApprovalTxn] = useState<Transaction | null>(null);
   const [swipedOpenTxnId, setSwipedOpenTxnId] = useState<string | null>(null);
   const [deletedTxnIds, setDeletedTxnIds] = useState<Set<string>>(new Set());
@@ -570,25 +579,21 @@ export default function LedgerTimeline({
         onPendingTxnDeleted(txnId);
       }
 
-      // Execute server action
+      // Execute local mutation + background sync
       try {
-        const res = await cancelPendingTransactionAction(txnId);
+        const res = await localCancelPendingTransaction(currentUserId, txnId);
         if (res && res.error) {
           alert(res.error);
-          // Rollback on server error
           setDeletedTxnIds((prev) => {
             const next = new Set(prev);
             next.delete(txnId);
             return next;
           });
-          if (onLoadMore) onLoadMore();
         } else {
-          // Refresh background caches seamlessly
-          router.refresh();
+          void runSync(currentUserId);
         }
       } catch (err: any) {
         alert(err?.message || 'Failed to cancel request');
-        // Rollback on network failure
         setDeletedTxnIds((prev) => {
           const next = new Set(prev);
           next.delete(txnId);
@@ -596,7 +601,7 @@ export default function LedgerTimeline({
         });
       }
     },
-    [onPendingTxnDeleted, onLoadMore, router]
+    [currentUserId, onPendingTxnDeleted]
   );
 
   // 1. Compute running balance after each transaction (backwards from current netBalance)
@@ -765,7 +770,7 @@ export default function LedgerTimeline({
                 }
 
                 const status = statusConfig[txn.status];
-                const canApprove = isCounterparty && txn.status === 'pending';
+                const canApprove = isCounterparty && txn.status === 'pending' && canShowOnlineApprovals;
                 const { timeStr } = getTxnDateInfo(txn);
                 const balData = balanceDataMap.get(txn.id) ?? { balance: 0, isPending: false };
                 const displayBal = balData.balance;
@@ -895,6 +900,7 @@ export default function LedgerTimeline({
                           <span>{timeStr}</span>
                         </>
                       )}
+                      <SyncBadge syncStatus={txn.sync_status} syncError={txn.sync_error} compact />
                     </p>
 
                     {/* Approve CTA */}

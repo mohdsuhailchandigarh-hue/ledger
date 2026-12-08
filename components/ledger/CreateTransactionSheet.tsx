@@ -3,7 +3,9 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { createTransactionAction } from '@/lib/actions/transaction.actions';
+import { localCreateTransaction } from '@/lib/offline/localMutations';
+import { getActiveUserSnapshot } from '@/lib/offline/db';
+import { runSync } from '@/lib/offline/syncEngine';
 import {
   X,
   ArrowDownLeft,
@@ -91,7 +93,14 @@ export default function CreateTransactionSheet({
     }
 
     setLoading(true);
-    const result = await createTransactionAction({
+    const activeUser = getActiveUserSnapshot();
+    if (!activeUser) {
+      setLoading(false);
+      setError('User session not found. Please sign in again.');
+      return;
+    }
+
+    const result = await localCreateTransaction(activeUser, {
       connectionId,
       amount,
       direction,
@@ -103,6 +112,7 @@ export default function CreateTransactionSheet({
     if (result.error) {
       setError(result.error);
     } else {
+      void runSync(activeUser.id);
       onSuccess();
     }
   }

@@ -1,11 +1,15 @@
 // Shared Ledger — Progressive Web App Service Worker
 // Offline App Shell & Static Asset Caching
 
-const CACHE_NAME = 'shared-ledger-shell-v2';
+const CACHE_NAME = 'shared-ledger-shell-v3';
 
-// Essential static assets to pre-cache on install
+// Essential static assets & app shells to pre-cache on install
 const PRECACHE_URLS = [
   '/',
+  '/dashboard',
+  '/connections',
+  '/notifications',
+  '/ledger-offline',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icon.svg',
@@ -59,15 +63,12 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/ledger') ||
     url.pathname.startsWith('/notifications');
 
-  // 1. Database queries, Supabase calls, API routes, Server Actions, RSC payloads, and live app views MUST go to network
+  // 1. Database queries, Supabase calls, API routes, and Server Actions MUST go to network
   if (
     url.pathname.startsWith('/api/') ||
     url.hostname.includes('supabase.co') ||
     request.method !== 'GET' ||
-    request.headers.get('x-nextjs-data') ||
-    request.headers.get('next-action') ||
-    isRscRequest ||
-    isDynamicRoute
+    request.headers.get('next-action')
   ) {
     // Network-Only for dynamic data / actions / RSC / live views
     event.respondWith(
@@ -145,8 +146,11 @@ self.addEventListener('fetch', (event) => {
             if (cachedResponse) {
               return cachedResponse;
             }
-            // Fallback to cached root shell if exact path isn't cached
-            return caches.match('/');
+            if (url.pathname.startsWith('/ledger/')) {
+              return caches.match('/ledger-offline').then((ledgerShell) => ledgerShell || caches.match('/dashboard'));
+            }
+            // Fallback to cached dashboard or root shell if exact path isn't cached
+            return caches.match('/dashboard').then((dash) => dash || caches.match('/'));
           });
         })
     );

@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ServiceWorkerRegister } from '@/components/pwa/ServiceWorkerRegister';
-import { OfflineIndicator } from '@/components/pwa/OfflineIndicator';
+import { SyncStatusBanner } from '@/components/offline/SyncStatusBanner';
 
 export const metadata: Metadata = {
   title: {
@@ -72,7 +72,7 @@ export default function RootLayout({
       </head>
       <body>
         <ServiceWorkerRegister />
-        <OfflineIndicator />
+        <SyncStatusBanner />
         {children}
       </body>
     </html>

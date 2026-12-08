@@ -97,6 +97,23 @@ export async function createUserSession(userId: string): Promise<string> {
 const sessionVerifiedCache = new Map<string, number>();
 const SESSION_CACHE_TTL_MS = 60 * 1000; // 60 seconds
 
+export const getSessionUserFast = cache(async (): Promise<SessionUser | null> => {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+
+  const payload = verifyToken(token);
+  if (!payload) return null;
+
+  try {
+    const user = JSON.parse(payload) as SessionUser;
+    if (!user || !user.is_active) return null;
+    return user;
+  } catch {
+    return null;
+  }
+});
+
 // Wrap session retrieval in React cache() to prevent duplicate database or cryptographic parsing on a single request
 export const getUserFromSession = cache(async (): Promise<SessionUser | null> => {
   const cookieStore = await cookies();

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { resolveConnectionPeerName, resolveSavedPeerName } from '@/lib/utils/connection';
 
 const createTxnSchema = z.object({
+  id: z.string().uuid().optional(),
   connectionId: z.string().uuid(),
   amount: z.number().positive(),
   direction: z.enum(['give', 'get']),
@@ -20,6 +21,7 @@ function getLocalDateString(d: Date = new Date()): string {
 
 // ─── Create transaction ───────────────────────────────────────
 export async function createTransactionAction(data: {
+  id?: string;
   connectionId: string;
   amount: number;
   direction: 'give' | 'get';
@@ -61,18 +63,36 @@ export async function createTransactionAction(data: {
     ? null 
     : (conn.user_a_id === currentUser.id ? conn.user_b_id : conn.user_a_id);
 
+  // Idempotency check if client supplied a UUID
+  if (data.id) {
+    const { data: existingTxn } = await supabaseAdmin
+      .from('transactions')
+      .select('*')
+      .eq('id', data.id)
+      .eq('creator_id', currentUser.id)
+      .maybeSingle();
+    if (existingTxn) {
+      return { transaction: existingTxn };
+    }
+  }
+
+  const insertPayload: Record<string, any> = {
+    connection_id: data.connectionId,
+    creator_id: currentUser.id,
+    counterparty_id: counterpartyId,
+    amount: data.amount,
+    direction: data.direction,
+    note: data.note,
+    transaction_date: txnDate,
+    status: isPersonal || isDisconnected ? 'accepted' : 'pending',
+  };
+  if (data.id) {
+    insertPayload.id = data.id;
+  }
+
   const { data: txn, error } = await supabaseAdmin
     .from('transactions')
-    .insert({
-      connection_id: data.connectionId,
-      creator_id: currentUser.id,
-      counterparty_id: counterpartyId,
-      amount: data.amount,
-      direction: data.direction,
-      note: data.note,
-      transaction_date: txnDate,
-      status: isPersonal || isDisconnected ? 'accepted' : 'pending',
-    })
+    .insert(insertPayload)
     .select()
     .single();
 

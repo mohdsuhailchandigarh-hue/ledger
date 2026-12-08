@@ -7,6 +7,7 @@ import { respondToTransactionAction, handleRejectedTransactionAction } from '@/l
 import { respondToConnectionRequestAction } from '@/lib/actions/connection.actions';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useSyncStore } from '@/lib/offline/syncStore';
 
 type Transaction = {
   id: string;
@@ -56,6 +57,12 @@ function avatarGradient(name: string) {
 }
 
 export default function NotificationsClient({ approvals, currentUserId }: Props) {
+  const { phase, isOnline, onlineRequests } = useSyncStore();
+  const canShowOnlineRequests = phase === 'synced' && isOnline && Boolean(onlineRequests);
+  const effectiveApprovals = canShowOnlineRequests
+    ? ((onlineRequests?.pendingActions as Transaction[]) ?? approvals)
+    : [];
+
   const [snoozedIds, setSnoozedIds]       = useState<Set<string>>(new Set());
   const [dismissedIds, setDismissedIds]   = useState<Set<string>>(new Set());
   const [doneMap, setDoneMap]             = useState<Map<string, 'accepted' | 'rejected'>>(new Map());
@@ -66,7 +73,7 @@ export default function NotificationsClient({ approvals, currentUserId }: Props)
   const [toast, setToast]                 = useState<string | null>(null);
   const router = useRouter();
 
-  const activeApprovals = approvals.filter((a) => {
+  const activeApprovals = effectiveApprovals.filter((a) => {
     if (snoozedIds.has(a.id) || dismissedIds.has(a.id)) return false;
     if (a.status === 'pending'  && a.counterparty_id === currentUserId) return true;
     if (a.status === 'rejected' && a.creator_id     === currentUserId) return true;
