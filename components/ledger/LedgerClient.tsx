@@ -1101,6 +1101,7 @@ export default function LedgerClient({
           <CreateTransactionSheet
             connectionId={connectionId}
             peerName={displayName}
+            currentUserId={currentUserId}
             onClose={() => setShowCreate(false)}
             onSuccess={handleSuccess}
           />

@@ -4,7 +4,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import { UserCheck, Search, X, User, CheckCheck, Lock, UserPlus, Clock, Sparkles, CheckCircle2 } from 'lucide-react';
+import { UserCheck, Search, X, User, CheckCheck, Lock, UserPlus, Hourglass, Sparkles, CheckCircle2 } from 'lucide-react';
 import { formatAmount } from '@/lib/utils/currency';
 import ConnectionLedgerModal, { ActiveLedgerData } from '@/components/ledger/ConnectionLedgerModal';
 import { getLedgerDetailsAction } from '@/lib/actions/transaction.actions';
@@ -297,41 +297,50 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
 
   const reloadActiveLedger = useCallback(async () => {
     if (!activeLedger) return;
-    setActiveLedger((current) => current ? { ...current, transactions: null, error: null } : null);
     try {
-      const timeoutPromise = new Promise<{ error: string }>((resolve) =>
-        setTimeout(() => resolve({ error: 'Connection timed out. Tap retry.' }), 7500)
-      );
-      const res = await Promise.race([
-        getLedgerDetailsAction(activeLedger.connectionId),
-        timeoutPromise,
+      const db = getUserDb(currentUserId);
+      const [conn, rawTxns] = await Promise.all([
+        db.connections.get(activeLedger.connectionId),
+        db.transactions
+          .where('connection_id')
+          .equals(activeLedger.connectionId)
+          .filter((t) => !t.local_deleted)
+          .toArray(),
       ]);
-      if (res && !('error' in res)) {
-        setActiveLedger({
-          connectionId: res.connectionId,
-          peer: res.peer,
-          netBalance: res.netBalance,
-          transactions: res.transactions,
-          isDisconnected: res.isDisconnected,
-          hasMore: res.hasMore,
-          totalCount: res.totalCount,
-          totalPendingCount: res.totalPendingCount,
-          error: null,
-        });
-      } else {
-        const errorMsg = (res && 'error' in res) ? res.error : 'Failed to reload ledger';
-        setActiveLedger((current) =>
-          current ? { ...current, transactions: [], error: errorMsg } : null
-        );
-      }
-      router.refresh();
-    } catch (e: any) {
-      console.error('Failed to reload ledger:', e);
+
+      const sortedTxns = [...rawTxns].sort((a, b) => {
+        const dateA = a.transaction_date || a.created_at.slice(0, 10);
+        const dateB = b.transaction_date || b.created_at.slice(0, 10);
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+
+      const isPersonal = conn ? !conn.user_b_id : activeLedger.peer?.isPersonal;
+      const isUserA = conn ? conn.user_a_id === currentUserId : true;
+      const isDisconnected = conn
+        ? !isPersonal && ((isUserA && conn.deleted_by_b) || (!isUserA && conn.deleted_by_a))
+        : activeLedger.isDisconnected;
+      const netBal = conn
+        ? computeConnectionBalance(rawTxns, activeLedger.connectionId, currentUserId)
+        : activeLedger.netBalance;
+
       setActiveLedger((current) =>
-        current ? { ...current, transactions: [], error: e?.message || 'Failed to reload' } : null
+        current && current.connectionId === activeLedger.connectionId
+          ? {
+              ...current,
+              netBalance: netBal,
+              transactions: sortedTxns,
+              isDisconnected,
+              totalCount: sortedTxns.length,
+              totalPendingCount: sortedTxns.filter((t) => t.status === 'pending').length,
+              error: null,
+            }
+          : current
       );
+    } catch (e: any) {
+      console.error('Failed to reload local ledger:', e);
     }
-  }, [activeLedger, router]);
+  }, [activeLedger, currentUserId]);
 
   // Smoothly scroll the search bar up so it sits comfortably below the top sticky CTA with clear breathing room
   const scrollToSearch = useCallback(() => {
@@ -797,7 +806,7 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
                             gap: '4px',
                           }}
                         >
-                          <Clock size={11} />
+                          <Hourglass size={11} />
                           <span>Pending</span>
                         </span>
                       ) : (
@@ -1026,6 +1035,7 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
                           }
                           syncError={conn.sync_error || latestTxn?.sync_error}
                           compact
+                          hideWhenSynced
                         />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</span>
                       </p>
@@ -1340,7 +1350,7 @@ export default function ConnectionGrid({ connections, currentUserId, balances, l
                       gap: '0.5rem',
                     }}
                   >
-                    <Clock size={16} />
+                    <Hourglass size={16} />
                     <span>Connection Request Pending Approval</span>
                   </div>
                 ) : (

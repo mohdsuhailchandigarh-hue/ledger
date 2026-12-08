@@ -304,7 +304,7 @@ export async function runSync(userId: string): Promise<void> {
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
         useSyncStore.getState().clearJustSyncedToast();
-      }, 2500);
+      }, 2800);
     } else {
       store.setOffline();
     }

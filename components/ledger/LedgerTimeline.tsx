@@ -10,7 +10,7 @@ import {
 } from 'framer-motion';
 import {
   CheckCircle2,
-  Clock,
+  Hourglass,
   XCircle,
   ArrowDownLeft,
   ArrowUpRight,
@@ -22,7 +22,7 @@ import { useRouter } from 'next/navigation';
 import { SyncBadge } from '@/components/offline/SyncBadge';
 import { useSyncStore } from '@/lib/offline/syncStore';
 import { localCancelPendingTransaction } from '@/lib/offline/localMutations';
-import { runSync } from '@/lib/offline/syncEngine';
+import { runSync, retryOutboxItem } from '@/lib/offline/syncEngine';
 import type { SyncStatus } from '@/lib/offline/types';
 
 type Transaction = {
@@ -52,7 +52,7 @@ type Props = {
 
 const statusConfig = {
   pending: {
-    icon: Clock,
+    icon: Hourglass,
     color: '#fbbf24',
     bg: 'rgba(245, 158, 11, 0.1)',
     border: 'rgba(245, 158, 11, 0.28)',
@@ -900,7 +900,16 @@ export default function LedgerTimeline({
                           <span>{timeStr}</span>
                         </>
                       )}
-                      <SyncBadge syncStatus={txn.sync_status} syncError={txn.sync_error} compact />
+                      <SyncBadge
+                        syncStatus={txn.sync_status}
+                        syncError={txn.sync_error}
+                        onRetry={() => {
+                          const err = useSyncStore.getState().syncErrors.find((e) => e.entity_id === txn.id);
+                          if (err) void retryOutboxItem(currentUserId, err.seq);
+                          else void runSync(currentUserId);
+                        }}
+                        compact
+                      />
                     </p>
 
                     {/* Approve CTA */}

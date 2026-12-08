@@ -25,6 +25,7 @@ type Step = 'amount' | 'note';
 type Props = {
   connectionId: string;
   peerName: string;
+  currentUserId?: string;
   onClose: () => void;
   onSuccess: () => void;
 };
@@ -34,6 +35,7 @@ type Props = {
 export default function CreateTransactionSheet({
   connectionId,
   peerName,
+  currentUserId,
   onClose,
   onSuccess,
 }: Props) {
@@ -93,7 +95,11 @@ export default function CreateTransactionSheet({
     }
 
     setLoading(true);
-    const activeUser = getActiveUserSnapshot();
+    const activeUser =
+      getActiveUserSnapshot() ||
+      (currentUserId
+        ? { id: currentUserId, username: '', name: 'You', avatar_url: null }
+        : null);
     if (!activeUser) {
       setLoading(false);
       setError('User session not found. Please sign in again.');
@@ -443,10 +449,8 @@ export default function CreateTransactionSheet({
                   Transaction Date
                 </p>
                 <div style={{ position: 'relative' }}>
-                  {/* Styled trigger button */}
-                  <button
-                    type="button"
-                    onClick={() => dateInputRef.current?.showPicker?.() ?? dateInputRef.current?.click()}
+                  {/* Non-interactive styled display */}
+                  <div
                     style={{
                       width: '100%',
                       display: 'flex',
@@ -459,7 +463,7 @@ export default function CreateTransactionSheet({
                       color: 'var(--text-primary)',
                       fontSize: '0.9375rem',
                       fontWeight: 500,
-                      cursor: 'pointer',
+                      pointerEvents: 'none',
                       transition: 'border-color 0.15s',
                     }}
                   >
@@ -471,22 +475,24 @@ export default function CreateTransactionSheet({
                       })}
                     </span>
                     <CalendarDays size={16} color="var(--text-muted)" />
-                  </button>
-                  {/* Hidden native date input */}
+                  </div>
+                  {/* Direct native date input overlay (Safari + Chrome compatible) */}
                   <input
                     ref={dateInputRef}
                     type="date"
                     value={transactionDate}
                     max={todayStr()}
                     onChange={(e) => handleDateChange(e.target.value)}
+                    aria-label="Transaction Date"
                     style={{
                       position: 'absolute',
-                      top: 0,
-                      left: 0,
+                      inset: 0,
                       width: '100%',
                       height: '100%',
                       opacity: 0,
-                      pointerEvents: 'none',
+                      cursor: 'pointer',
+                      zIndex: 2,
+                      WebkitAppearance: 'none',
                     }}
                   />
                 </div>

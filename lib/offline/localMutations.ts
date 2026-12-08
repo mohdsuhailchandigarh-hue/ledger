@@ -18,19 +18,16 @@ export async function localCreateTransaction(
 ): Promise<{ transaction?: LocalTransaction; error?: string }> {
   const db = getUserDb(currentUser.id);
   const conn = await db.connections.get(input.connectionId);
-  if (!conn) {
-    return { error: 'Connection not found in local database' };
-  }
 
-  const isPersonal = !conn.user_b_id;
-  const isDisconnected = Boolean(conn.deleted_by_a || conn.deleted_by_b);
-  const counterpartyId = isPersonal
+  const isPersonal = conn ? !conn.user_b_id : false;
+  const isDisconnected = conn ? Boolean(conn.deleted_by_a || conn.deleted_by_b) : false;
+  const counterpartyId = !conn || isPersonal
     ? null
     : conn.user_a_id === currentUser.id
     ? conn.user_b_id ?? null
     : conn.user_a_id;
 
-  const counterpartyUser = isPersonal
+  const counterpartyUser = !conn || isPersonal
     ? null
     : conn.user_a_id === currentUser.id
     ? conn.user_b ?? null

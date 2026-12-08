@@ -1,100 +1,111 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { WifiOff, RefreshCw, CheckCircle2, AlertTriangle, X, RotateCw, Trash2 } from 'lucide-react';
 import { useSyncStore } from '@/lib/offline/syncStore';
 import { getActiveUserSnapshot } from '@/lib/offline/db';
 import { retryOutboxItem, discardOutboxItem } from '@/lib/offline/syncEngine';
 
 export function SyncStatusBanner() {
+  const pathname = usePathname();
   const { phase, pendingOutboxCount, syncErrors, justSyncedToast } = useSyncStore();
   const [showErrorSheet, setShowErrorSheet] = useState(false);
 
+  useEffect(() => {
+    const handleOpenErrors = () => setShowErrorSheet(true);
+    window.addEventListener('open-sync-errors', handleOpenErrors);
+    return () => window.removeEventListener('open-sync-errors', handleOpenErrors);
+  }, []);
+
+  const isDashboard = pathname === '/dashboard' || pathname === '/';
   const hasErrors = syncErrors.length > 0;
   const isOffline = phase === 'offline';
   const isSyncing = phase === 'syncing';
   const showSynced = phase === 'synced' && justSyncedToast && !hasErrors;
 
-  if (!hasErrors && !isOffline && !isSyncing && !showSynced) {
-    return null;
-  }
-
   const activeUser = getActiveUserSnapshot();
+
+  // On /dashboard, DashboardTopBar renders the status pill natively inside the header.
+  // Only render the bottom-center micro-pill on non-dashboard routes.
+  const shouldRenderPill = !isDashboard && (hasErrors || isOffline || isSyncing || showSynced);
 
   return (
     <>
-      <div
-        onClick={() => {
-          if (hasErrors) setShowErrorSheet(true);
-        }}
-        style={{
-          position: 'fixed',
-          top: 'calc(env(safe-area-inset-top, 0px) + 12px)',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 999999,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '6px 14px',
-          borderRadius: '9999px',
-          fontSize: '0.8rem',
-          fontWeight: 600,
-          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          border: hasErrors
-            ? '1px solid rgba(244, 63, 94, 0.45)'
-            : isOffline
-            ? '1px solid rgba(245, 158, 11, 0.38)'
-            : isSyncing
-            ? '1px solid rgba(56, 151, 240, 0.38)'
-            : '1px solid rgba(16, 185, 129, 0.38)',
-          background: hasErrors
-            ? 'rgba(32, 14, 20, 0.94)'
-            : isOffline
-            ? 'rgba(26, 22, 16, 0.94)'
-            : isSyncing
-            ? 'rgba(15, 22, 34, 0.94)'
-            : 'rgba(14, 28, 22, 0.94)',
-          color: hasErrors
-            ? '#fda4af'
-            : isOffline
-            ? '#fcd34d'
-            : isSyncing
-            ? '#93c5fd'
-            : '#86efac',
-          pointerEvents: hasErrors ? 'auto' : 'none',
-          cursor: hasErrors ? 'pointer' : 'default',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {hasErrors ? (
-          <>
-            <AlertTriangle size={14} color="#f43f5e" />
-            <span>Sync Error ({syncErrors.length}) · Tap to fix</span>
-          </>
-        ) : isOffline ? (
-          <>
-            <WifiOff size={14} color="#f59e0b" />
-            <span>
-              Offline Mode{pendingOutboxCount > 0 ? ` · ${pendingOutboxCount} queued` : ' · Local Ledger'}
-            </span>
-          </>
-        ) : isSyncing ? (
-          <>
-            <RefreshCw size={14} color="#3897f0" className="animate-spin" />
-            <span>
-              Syncing{pendingOutboxCount > 0 ? ` (${pendingOutboxCount})` : '...'}
-            </span>
-          </>
-        ) : (
-          <>
-            <CheckCircle2 size={14} color="#10b981" />
-            <span>Synced · Saved to cloud</span>
-          </>
-        )}
-      </div>
+      {shouldRenderPill && (
+        <div
+          onClick={() => {
+            if (hasErrors) setShowErrorSheet(true);
+          }}
+          style={{
+            position: 'fixed',
+            bottom: 'calc(env(safe-area-inset-bottom, 0px) + 14px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 999999,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '5px 12px',
+            borderRadius: '9999px',
+            fontSize: '0.75rem',
+            fontWeight: 600,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+            backdropFilter: 'blur(18px)',
+            WebkitBackdropFilter: 'blur(18px)',
+            border: hasErrors
+              ? '1px solid rgba(244, 63, 94, 0.4)'
+              : isOffline
+              ? '1px solid rgba(245, 158, 11, 0.32)'
+              : isSyncing
+              ? '1px solid rgba(56, 151, 240, 0.32)'
+              : '1px solid rgba(16, 185, 129, 0.32)',
+            background: hasErrors
+              ? 'rgba(32, 14, 20, 0.9)'
+              : isOffline
+              ? 'rgba(26, 22, 16, 0.9)'
+              : isSyncing
+              ? 'rgba(15, 22, 34, 0.9)'
+              : 'rgba(14, 28, 22, 0.9)',
+            color: hasErrors
+              ? '#fda4af'
+              : isOffline
+              ? '#fcd34d'
+              : isSyncing
+              ? '#93c5fd'
+              : '#6ee7b7',
+            pointerEvents: hasErrors ? 'auto' : 'none',
+            cursor: hasErrors ? 'pointer' : 'default',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {hasErrors ? (
+            <>
+              <AlertTriangle size={13} color="#f43f5e" />
+              <span>Sync Error ({syncErrors.length}) · Tap to fix</span>
+            </>
+          ) : isOffline ? (
+            <>
+              <WifiOff size={13} color="#f59e0b" />
+              <span>
+                Offline{pendingOutboxCount > 0 ? ` · ${pendingOutboxCount} queued` : ''}
+              </span>
+            </>
+          ) : isSyncing ? (
+            <>
+              <RefreshCw size={13} color="#3897f0" className="animate-spin" />
+              <span>
+                Syncing{pendingOutboxCount > 0 ? ` (${pendingOutboxCount})` : '...'}
+              </span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 size={13} color="#10b981" />
+              <span>Synced Successfully</span>
+            </>
+          )}
+        </div>
+      )}
 
       {showErrorSheet && hasErrors && (
         <div

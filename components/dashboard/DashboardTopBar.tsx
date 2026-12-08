@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
+import { WifiOff, RefreshCw, CheckCircle2, AlertTriangle } from 'lucide-react';
 import UserProfileDrawer from '@/components/dashboard/UserProfileDrawer';
 import { extractPaletteFromUrl, type ExtractedPalette, DEFAULT_PALETTE } from '@/lib/utils/colorExtractor';
+import { useSyncStore } from '@/lib/offline/syncStore';
 
 type Props = {
   userName: string;
@@ -46,6 +48,7 @@ export default function DashboardTopBar({
   const [currentAvatar, setCurrentAvatar] = useState<string | null>(avatarUrl ?? null);
   const [imgError, setImgError] = useState(false);
   const [photoPalette, setPhotoPalette] = useState<ExtractedPalette | null>(null);
+  const { phase, pendingOutboxCount, syncErrors, justSyncedToast } = useSyncStore();
 
   useEffect(() => {
     setCurrentName(userName);
@@ -241,6 +244,110 @@ export default function DashboardTopBar({
             </div>
           </div>
 
+          {/* Center/Right: Minimalistic Sync Status Pill + Profile CTA */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+            <AnimatePresence mode="wait">
+              {syncErrors.length > 0 ? (
+                <motion.button
+                  key="sync-error-pill"
+                  type="button"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    window.dispatchEvent(new CustomEvent('open-sync-errors'));
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '4px 9px',
+                    borderRadius: '9999px',
+                    background: 'rgba(244, 63, 94, 0.14)',
+                    border: '1px solid rgba(244, 63, 94, 0.35)',
+                    color: '#fda4af',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <AlertTriangle size={11} color="#f43f5e" />
+                  <span>Sync Error ({syncErrors.length})</span>
+                </motion.button>
+              ) : phase === 'offline' ? (
+                <motion.span
+                  key="offline-pill"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '4px 9px',
+                    borderRadius: '9999px',
+                    background: 'rgba(245, 158, 11, 0.1)',
+                    border: '1px solid rgba(245, 158, 11, 0.28)',
+                    color: '#fcd34d',
+                    fontSize: '0.68rem',
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <WifiOff size={11} color="#f59e0b" />
+                  <span>Offline{pendingOutboxCount > 0 ? ` · ${pendingOutboxCount}` : ''}</span>
+                </motion.span>
+              ) : phase === 'syncing' ? (
+                <motion.span
+                  key="syncing-pill"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '4px 9px',
+                    borderRadius: '9999px',
+                    background: 'rgba(56, 151, 240, 0.1)',
+                    border: '1px solid rgba(56, 151, 240, 0.28)',
+                    color: '#93c5fd',
+                    fontSize: '0.68rem',
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <RefreshCw size={11} color="#3897f0" className="animate-spin" />
+                  <span>Syncing</span>
+                </motion.span>
+              ) : phase === 'synced' && justSyncedToast ? (
+                <motion.span
+                  key="synced-pill"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '4px 9px',
+                    borderRadius: '9999px',
+                    background: 'rgba(16, 185, 129, 0.12)',
+                    border: '1px solid rgba(16, 185, 129, 0.3)',
+                    color: '#6ee7b7',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <CheckCircle2 size={11} color="#10b981" />
+                  <span>Synced Successfully</span>
+                </motion.span>
+              ) : null}
+            </AnimatePresence>
+
           {/* Right: Profile CTA with Notification Count */}
           <div
             style={{
@@ -338,6 +445,7 @@ export default function DashboardTopBar({
                 {pendingActions}
               </span>
             )}
+          </div>
           </div>
         </div>
       </motion.header>
